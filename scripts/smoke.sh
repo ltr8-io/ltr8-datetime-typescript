@@ -25,7 +25,58 @@ import * as esm from '@ltr8/datetime';
 import { createRequire } from 'node:module';
 
 // The surface is what test/surface.test.ts lists, in both forms of the package.
-const expected = '';
+const expected = [
+  'DateConstraintError',
+  'DateTimeConstraintError',
+  'DateTimeSyntaxError',
+  'DateTimeTextError',
+  'DurationConstraintError',
+  'PeriodConstraintError',
+  'SpanSyntaxError',
+  'SpanTextError',
+  'TimeConstraintError',
+  'compareDateTimes',
+  'compareDates',
+  'compareTimes',
+  'dateOptionViolations',
+  'dateParser',
+  'dateRefusal',
+  'dateText',
+  'dateTimeInstant',
+  'dateTimeOptionViolations',
+  'dateTimeParser',
+  'dateTimeRefusal',
+  'dateTimeText',
+  'durationOptionViolations',
+  'durationParser',
+  'durationRefusal',
+  'durationText',
+  'isValidDate',
+  'isValidDateTime',
+  'isValidDuration',
+  'isValidPeriod',
+  'isValidTime',
+  'parseDate',
+  'parseDateTime',
+  'parseDuration',
+  'parsePeriod',
+  'parseTime',
+  'periodOptionViolations',
+  'periodParser',
+  'periodRefusal',
+  'periodText',
+  'timeOptionViolations',
+  'timeParser',
+  'timeRefusal',
+  'timeText',
+  'tryParseDate',
+  'tryParseDateTime',
+  'tryParseDuration',
+  'tryParsePeriod',
+  'tryParseTime',
+]
+  .sort()
+  .join();
 if (Object.keys(esm).sort().join() !== expected) {
   throw new Error(`ESM: exports ${Object.keys(esm).join()}`);
 }

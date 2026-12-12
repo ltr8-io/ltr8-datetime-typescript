@@ -14,9 +14,81 @@ It is the TypeScript port of the ltr8-datetime project, one library in several l
 hub is [ltr8-io/ltr8-datetime](https://github.com/ltr8-io/ltr8-datetime). The documentation of the
 ltr8 libraries is published at https://ltr8.io.
 
-The library is being prepared within the TSON implementations for Java and TypeScript, which
-write and confirm it first, and it moves here once they have confirmed it. The repository holds
-the build and no implementation yet, and nothing is released.
+Nothing is released yet.
+
+## Use
+
+```ts
+import {
+  compareDateTimes,
+  dateParser,
+  dateRefusal,
+  dateTimeInstant,
+  dateTimeText,
+  durationText,
+  isValidTime,
+  parseDate,
+  parseDateTime,
+  parseDuration,
+  parsePeriod,
+  parseTime,
+  tryParseDate,
+} from '@ltr8/datetime';
+
+parseDate('2026-01-31'); // { year: 2026, month: 1, day: 31 }
+tryParseDate('2026-1-31'); // undefined
+dateRefusal('2026-02-30'); // { reason: 'DAY', index: 8, detail: 'has day 30, outside 01 to 28 in 2026-02' }
+isValidTime('10:15:30'); // false: a time has an offset
+
+const at = parseDateTime('2026-01-31t10:15:30.500+05:30');
+dateTimeText(at); // '2026-01-31T10:15:30.5+05:30'
+dateTimeInstant(at).epochMilliseconds; // 1769834730500
+compareDateTimes(at, parseDateTime('2026-01-31T04:45:30.5Z')); // 0: one instant
+
+parseDuration('PT1H30M'); // { nanoseconds: 5400000000000n }
+durationText(parseDuration('P1DT90M')); // 'PT25H30M'
+parsePeriod('P1Y6M'); // { months: 18 }
+```
+
+Each of the five formats is read and written by functions of the same names: `parse`, `tryParse`
+and `isValid` before the format's name, and `Refusal`, `Text`, `Parser` and `OptionViolations`
+after it. A read takes a string, or the octets of one as a `Uint8Array`.
+
+| Format      | Value            | What it holds                                                      |
+| ----------- | ---------------- | ------------------------------------------------------------------ |
+| a date      | `PlainDate`      | year, month, day                                                   |
+| a time      | `OffsetTime`     | hour to nanosecond, and the offset in minutes                      |
+| a date-time | `OffsetDateTime` | a date and a time                                                  |
+| a duration  | `Duration`       | a signed count of nanoseconds, a `bigint`: an exact length of time |
+| a period    | `Period`         | a signed count of months, which have no fixed length               |
+
+A value is frozen plain data. A time keeps its offset as it is written, and `-00:00`, the offset
+RFC 3339 gives a time whose local offset is unknown, reads with `unknownOffset: true` and is
+written back so. Nothing reads a clock or a time zone, and nothing adds a span to a date.
+
+A parser holds a value to bounds, to a number of fraction digits, or to a step:
+
+```ts
+const from2026 = dateParser({ min: parseDate('2026-01-01') });
+from2026.isValid('2026-01-31'); // true
+from2026.refusal('2025-12-31'); // { constraint: 'MIN', date: { year: 2025, month: 12, day: 31 } }
+```
+
+## What it refuses
+
+The strict form and nothing wider: a date-time has a `T` and an offset, a field has its full width,
+and a day is one its month has in its year. A fraction finer than a nanosecond is refused, and so
+is second `60`, a leap second, which RFC 3339 admits and no value here holds.
+
+| Error                                                               | When                                                  | Carries                    |
+| ------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------- |
+| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`      | the text is not of the form                           | `reason`, `index`          |
+| `DateConstraintError` and one for each other format, a `RangeError` | an option of a parser refuses the value               | `constraint` and the value |
+| `DateTimeTextError`, `SpanTextError`, each a `RangeError`           | a value made by the caller has no text, as year 10000 | `reason`                   |
+
+An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its
+like answer the same as frozen data and make no error, and `tryParse` and `isValid` throw nothing,
+whatever they are given.
 
 ## Requirements
 
@@ -27,6 +99,7 @@ the build and no implementation yet, and nothing is released.
 ## Building
 
 ```
+./scripts/fetch-references.sh    # the conformance suite the tests read, from the hub
 npm ci
 npm run typecheck
 npm run lint

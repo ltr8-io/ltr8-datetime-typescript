@@ -38,6 +38,9 @@ describe('a refused text quoted', () => {
   it('counts the bound in code points and cuts no pair', () => {
     expect(quote('a'.repeat(40))).toBe(`"${'a'.repeat(40)}"`);
     expect(quote(`${'a'.repeat(39)}\u{1F600}b`)).toBe(`"${'a'.repeat(39)}\u{1F600}..."`);
+    // 45 code points of two units each: 40 of them, where a bound of units would quote 20.
+    expect(quote('\u{1F600}'.repeat(45))).toBe(`"${'\u{1F600}'.repeat(40)}..."`);
+    expect(quote('\u{1F600}'.repeat(40))).toBe(`"${'\u{1F600}'.repeat(40)}"`);
     expect(quote('"\\\'')).toBe('"\\u0022\\u005C\'"');
   });
 

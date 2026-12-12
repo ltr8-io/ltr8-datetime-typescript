@@ -88,7 +88,8 @@ is second `60`, a leap second, which RFC 3339 admits and no value here holds.
 
 An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its
 like answer the same as frozen data and make no error, and `tryParse` and `isValid` throw nothing,
-whatever they are given.
+whatever text they are given. A `Uint8Array` is read through a string, so one longer than the longest
+string the host holds, some 500 million octets in V8, throws the host's `RangeError` from every read.
 
 ## Requirements
 

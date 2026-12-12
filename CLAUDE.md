@@ -205,6 +205,8 @@ Each is easy to break silently; the test that holds it is named.
   UTC**, whatever the offset (`order.test.ts`, `parser.test.ts`).
 - **A duration is nanoseconds within 2^63 - 1 and a period months within 32 bits**, zero is never
   negative, and no calendar turns one into the other (`span-reason.test.ts`).
+- **A component is judged by its count of digits before a `bigint` is made of it**, so no text of a
+  span meets the host's own limit (`span-reason.test.ts`, on a stand-in for a host that holds little).
 - **A value in range is read back from its text** (`text.test.ts`).
 - **Options no parser can be made with are every violation, in the order a parser judges them**, and
   the first is what the factory throws (`parser.test.ts`, `span-parser.test.ts`).

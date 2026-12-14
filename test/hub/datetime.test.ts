@@ -49,18 +49,21 @@ import {
   type Period,
   type PlainDate,
 } from '../../src/index.js';
+import { describe, expect, it } from 'vitest';
 import {
   codePointIndex,
   describeHubSuite,
   describeThrown,
   type Format,
   hasLoneSurrogate,
+  hubCases,
   type HubCase,
   type Json,
   jsonDiffers,
   judgeRead,
   judgeWrite,
   outcomeOf,
+  runSuite,
 } from './suite.js';
 
 /**
@@ -578,3 +581,13 @@ function judge(c: HubCase): string[] {
 }
 
 describeHubSuite('ltr8-datetime', FORMATS, judge);
+
+/** What the suite holds at the pinned commit: a case that goes missing is seen here. */
+describe("the count of ltr8-datetime's cases", () => {
+  const where = hubCases('ltr8-datetime');
+  it.skipIf('missing' in where)('is 4,112 asked, and none skipped', () => {
+    if ('missing' in where) return;
+    const report = runSuite(where.directory, FORMATS, () => []);
+    expect([report.run, report.skipped]).toEqual([4112, 0]);
+  });
+});

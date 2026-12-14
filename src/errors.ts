@@ -1,3 +1,4 @@
+import type { LengthConstraint } from './length.js';
 import { quote } from './quoting.js';
 import type { Duration, OffsetDateTime, OffsetTime, Period, PlainDate } from './values.js';
 
@@ -114,19 +115,27 @@ export type DateTimeConstraint =
   'FRACTION_DIGITS' | 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX';
 
 /**
- * The option of a duration parser that refused a duration, in the order a parser judges them:
- * `FRACTION_DIGITS`, then the four bounds, which compare signed values, then `MULTIPLE_OF`, the
+ * The option of a duration parser that refused a text or a duration, in the order a parser judges
+ * them: `MIN_LENGTH`, the text is shorter than `minLength`, and `MAX_LENGTH`, it is longer than
+ * `maxLength`, each whatever the text; then `FRACTION_DIGITS`, then the four bounds, which compare signed values, then `MULTIPLE_OF`, the
  * duration's magnitude is not a whole multiple of `multipleOf`.
  */
 export type DurationConstraint =
-  'FRACTION_DIGITS' | 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX' | 'MULTIPLE_OF';
+  | LengthConstraint
+  | 'FRACTION_DIGITS'
+  | 'MIN'
+  | 'EXCLUSIVE_MIN'
+  | 'MAX'
+  | 'EXCLUSIVE_MAX'
+  | 'MULTIPLE_OF';
 
 /**
- * The option of a period parser that refused a period, in the order a parser judges them: the
- * four bounds, which compare numbers of months, then `MULTIPLE_OF`, the period's months, sign
+ * The option of a period parser that refused a text or a period, in the order a parser judges
+ * them: `MIN_LENGTH` and `MAX_LENGTH`, as {@link DurationConstraint} has them, then the four bounds, which compare numbers of months, then `MULTIPLE_OF`, the period's months, sign
  * ignored, are not a whole multiple of `multipleOf`'s.
  */
-export type PeriodConstraint = 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX' | 'MULTIPLE_OF';
+export type PeriodConstraint =
+  LengthConstraint | 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX' | 'MULTIPLE_OF';
 
 /**
  * What keeps a date or a date-time from having a text, where it holds what the form does not
@@ -167,7 +176,7 @@ export interface DateTimeSyntaxRefusal {
 
 /**
  * Why and where a text is no duration or period, as data: what `durationRefusal` and
- * `periodRefusal` answer and a {@link SpanSyntaxError} states.
+ * `periodRefusal` answer, but for a length, and a {@link SpanSyntaxError} states.
  */
 export interface SpanSyntaxRefusal {
   /** Why the text was refused. */
@@ -215,25 +224,31 @@ export interface DateTimeConstraintRefusal {
 }
 
 /**
- * The option of a duration parser that refused the duration a text names, as data: what a
- * {@link DurationConstraintError} states.
+ * The option of a duration parser that refused a text, or the duration it names, as data: what a
+ * {@link DurationConstraintError} states. It names no index.
  */
 export interface DurationConstraintRefusal {
-  /** The option that refused the duration. */
+  /** The option that refused the text or the duration. */
   readonly constraint: DurationConstraint;
-  /** The duration refused, frozen. */
-  readonly duration: Duration;
+  /**
+   * The duration refused, frozen. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: a text is
+   * refused for its length before it is read.
+   */
+  readonly duration?: Duration;
 }
 
 /**
- * The option of a period parser that refused the period a text names, as data: what a
- * {@link PeriodConstraintError} states.
+ * The option of a period parser that refused a text, or the period it names, as data: what a
+ * {@link PeriodConstraintError} states. It names no index.
  */
 export interface PeriodConstraintRefusal {
-  /** The option that refused the period. */
+  /** The option that refused the text or the period. */
   readonly constraint: PeriodConstraint;
-  /** The period refused, frozen. */
-  readonly period: Period;
+  /**
+   * The period refused, frozen. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: a text is
+   * refused for its length before it is read.
+   */
+  readonly period?: Period;
 }
 
 /**
@@ -249,12 +264,12 @@ export type TimeRefusal = DateTimeSyntaxRefusal | TimeConstraintRefusal;
 export type DateTimeRefusal = DateTimeSyntaxRefusal | DateTimeConstraintRefusal;
 
 /**
- * Why a duration parser refused a text, as data: `'reason' in refusal` where the text is no
- * duration, `'constraint' in refusal` where it is one and an option refused it.
+ * Why a text was refused as a duration, as data: `'reason' in refusal` where the text is no
+ * duration, `'constraint' in refusal` where an option refused the text's length or the duration.
  */
 export type DurationRefusal = SpanSyntaxRefusal | DurationConstraintRefusal;
 
-/** Why a period parser refused a text, as data, told apart as a {@link DurationRefusal} is. */
+/** Why a text was refused as a period, as data, told apart as a {@link DurationRefusal} is. */
 export type PeriodRefusal = SpanSyntaxRefusal | PeriodConstraintRefusal;
 
 /**
@@ -428,43 +443,53 @@ export class DateTimeConstraintError extends RangeError {
 }
 
 /**
- * Thrown by a duration parser's `parse` when the text is a duration and the parser's options
- * refuse it: another type than {@link SpanSyntaxError}, so that text not of the form and a
- * duration outside the options are told apart. The message is for reading and may change.
+ * Thrown when the options of a duration parser, or the default `maxLength` of `parseDuration`,
+ * refuse a text for its length, or the options refuse the duration it names: another type than {@link SpanSyntaxError}, so that text not of the form and one
+ * outside the options are told apart. The message is for reading and may change.
  */
 export class DurationConstraintError extends RangeError {
   override readonly name = 'DurationConstraintError';
 
-  /** The option that refused the duration. */
+  /** The option that refused the text or the duration. */
   readonly constraint: DurationConstraint;
 
-  /** The duration refused. */
-  readonly duration: Duration;
+  /**
+   * The duration refused. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: the text was not
+   * read.
+   */
+  declare readonly duration?: Duration;
 
-  constructor(constraint: DurationConstraint, duration: Duration, message: string) {
+  constructor(constraint: DurationConstraint, duration: Duration | undefined, message: string) {
     super(message);
     this.constraint = constraint;
-    this.duration = duration;
+    if (duration !== undefined) {
+      this.duration = duration;
+    }
   }
 }
 
 /**
- * Thrown by a period parser's `parse` when the text is a period and the parser's options refuse
- * it. The message is for reading and may change.
+ * Thrown when the options of a period parser, or the default `maxLength` of `parsePeriod`, refuse a
+ * text for its length, or the options refuse the period it names. The message is for reading and may change.
  */
 export class PeriodConstraintError extends RangeError {
   override readonly name = 'PeriodConstraintError';
 
-  /** The option that refused the period. */
+  /** The option that refused the text or the period. */
   readonly constraint: PeriodConstraint;
 
-  /** The period refused. */
-  readonly period: Period;
+  /**
+   * The period refused. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: the text was not
+   * read.
+   */
+  declare readonly period?: Period;
 
-  constructor(constraint: PeriodConstraint, period: Period, message: string) {
+  constructor(constraint: PeriodConstraint, period: Period | undefined, message: string) {
     super(message);
     this.constraint = constraint;
-    this.period = period;
+    if (period !== undefined) {
+      this.period = period;
+    }
   }
 }
 

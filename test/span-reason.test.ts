@@ -9,6 +9,7 @@ import {
   tryParsePeriod,
   type SpanSyntaxReason,
 } from '../src/index.js';
+import { scanDuration, scanPeriod } from '../src/spanGrammar.js';
 import {
   duration,
   isLogSafe,
@@ -295,7 +296,8 @@ describe('a span of the form', () => {
 describe('a component of more digits than the host holds as a bigint', () => {
   // Where that length is differs by engine, 323 million digits in V8 and some 315,000 in
   // JavaScriptCore, and so does the error. So the host is stood in for by one that holds no more
-  // digits than a number in range has, which counts the times it was asked for more.
+  // digits than a number in range has, which counts the times it was asked for more. The scanners are
+  // asked themselves, as a read refuses a text so long before it scans it.
   const HELD = 10;
   let asked = 0;
 
@@ -328,21 +330,20 @@ describe('a component of more digits than the host holds as a bigint', () => {
     ['PERIOD', `P1${'0'.repeat(10)}M`, 'MONTHS_RANGE', 1],
   ] as const)('is refused as a shorter one is: %s, %#', (span, text, reason, index) => {
     holdNoLong();
-    const error = refusal(span, text);
-    expect(error.reason).toBe(reason);
-    expect(error.index).toBe(index);
-    expect(span === 'DURATION' ? tryParseDuration(text) : tryParsePeriod(text)).toBeUndefined();
-    expect(span === 'DURATION' ? isValidDuration(text) : isValidPeriod(text)).toBe(false);
+    const scan = span === 'DURATION' ? scanDuration : scanPeriod;
+    expect(scan(text, true)).toMatchObject({ reason, index });
+    expect(scan(text, false)).toBeUndefined();
     expect(asked).toBe(0);
   });
 
   it('is its value where the digits are zeros that open it', () => {
     holdNoLong();
     const zeros = '0'.repeat(400_000);
-    expect(parseDuration(`PT${zeros}1S`)).toEqual(parseDuration('PT1S'));
-    expect(parseDuration(`P${zeros}DT${zeros}9223372036.854775807S`)).toEqual(duration(LONGEST));
-    expect(parseDuration(`-P${zeros}W`)).toEqual(duration(0n));
-    expect(parsePeriod(`-P${zeros}Y${zeros}2147483648M`)).toEqual(period(-2147483648));
+    const longest = `P${zeros}DT${zeros}9223372036.854775807S`;
+    expect(scanDuration(`PT${zeros}1S`, true)).toEqual(parseDuration('PT1S'));
+    expect(scanDuration(longest, true)).toEqual(duration(LONGEST));
+    expect(scanDuration(`-P${zeros}W`, true)).toEqual(duration(0n));
+    expect(scanPeriod(`-P${zeros}Y${zeros}2147483648M`, true)).toEqual(period(-2147483648));
     expect(asked).toBe(0);
   });
 });

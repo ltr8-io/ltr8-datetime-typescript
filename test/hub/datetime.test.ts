@@ -70,6 +70,7 @@ import {
  * parser's options.
  */
 
+const LENGTHS = ['min_length', 'max_length'];
 const BOUNDS = ['min', 'exclusive_min', 'max', 'exclusive_max'];
 
 const DATE_TIME_REASONS = {
@@ -107,15 +108,25 @@ function format(
   reasons: Readonly<Record<string, boolean>>,
   writerReasons: readonly string[],
 ): Format {
-  return { options, reasons, constraints: options, writes: true, writerReasons };
+  const textConstraints = options.filter((option) => LENGTHS.includes(option));
+  return {
+    options,
+    reasons,
+    constraints: options,
+    textConstraints,
+    writes: true,
+    writerReasons,
+  };
 }
 
 const FORMATS: Readonly<Record<string, Format>> = {
   date: format(BOUNDS, DATE_TIME_REASONS, ['YEAR']),
   time: format([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, []),
   'date-time': format([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, ['YEAR']),
-  duration: format([...BOUNDS, 'fraction_digits', 'multiple_of'], SPAN_REASONS, ['MAGNITUDE']),
-  period: format([...BOUNDS, 'multiple_of'], SPAN_REASONS, ['MONTHS_RANGE']),
+  duration: format([...LENGTHS, ...BOUNDS, 'fraction_digits', 'multiple_of'], SPAN_REASONS, [
+    'MAGNITUDE',
+  ]),
+  period: format([...LENGTHS, ...BOUNDS, 'multiple_of'], SPAN_REASONS, ['MONTHS_RANGE']),
 };
 
 /**
@@ -204,6 +215,16 @@ function fractionDigits(options: Readonly<Record<string, Json>>): { fractionDigi
   return options.fraction_digits === undefined
     ? {}
     : { fractionDigits: integer(options, 'fraction_digits') };
+}
+
+function lengths(options: Readonly<Record<string, Json>>): {
+  minLength?: number;
+  maxLength?: number;
+} {
+  return {
+    ...(options.min_length === undefined ? {} : { minLength: integer(options, 'min_length') }),
+    ...(options.max_length === undefined ? {} : { maxLength: integer(options, 'max_length') }),
+  };
 }
 
 function multipleOf<V>(
@@ -348,12 +369,14 @@ const DURATION: Kit<Duration> = {
   text: durationText,
   parser: (options) =>
     durationParser({
+      ...lengths(options),
       ...bounds(options, parseDuration),
       ...fractionDigits(options),
       ...multipleOf(options, parseDuration),
     }),
   optionViolations: (options) =>
     durationOptionViolations({
+      ...lengths(options),
       ...bounds(options, parseDuration),
       ...fractionDigits(options),
       ...multipleOf(options, parseDuration),
@@ -376,9 +399,14 @@ const PERIOD: Kit<Period> = {
   refusal: periodRefusal,
   text: periodText,
   parser: (options) =>
-    periodParser({ ...bounds(options, parsePeriod), ...multipleOf(options, parsePeriod) }),
+    periodParser({
+      ...lengths(options),
+      ...bounds(options, parsePeriod),
+      ...multipleOf(options, parsePeriod),
+    }),
   optionViolations: (options) =>
     periodOptionViolations({
+      ...lengths(options),
       ...bounds(options, parsePeriod),
       ...multipleOf(options, parsePeriod),
     }),
@@ -516,7 +544,9 @@ function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
     out.push(...question(octets, '(octets)', (at) => codePointOfOctet(input, at), octets.length));
   }
 
-  // The option a value breaks is asked of the value too, where the case's text names one.
+  // The option a value breaks is asked of the value too, where the case's text names one. A length
+  // is the text's, and no value is judged by it.
+  if (LENGTHS.includes(c.refused?.constraint ?? '')) return out;
   const read = outcomeOf(() => kit.parse(input));
   if ('value' in read) {
     const broken = outcomeOf(() => parser.violation(read.value));

@@ -128,14 +128,17 @@ export function parseTime(text: string | Uint8Array): OffsetTime {
 }
 
 /**
- * The time `text` names, or undefined where `parseTime` would refuse it. It throws nothing:
- * what is neither a string nor a `Uint8Array` names no time.
+ * The time `text` names, or undefined where `parseTime` would refuse it: what is neither a string nor a
+ * `Uint8Array` names no time.
+ *
+ * It throws nothing but the host's `RangeError`, for a `Uint8Array` longer than the longest string
+ * the host holds.
  */
 export function tryParseTime(text: string | Uint8Array): OffsetTime | undefined {
   return scanned(text, scanTime);
 }
 
-/** Whether `parseTime` would return a time. It throws nothing. */
+/** Whether `parseTime` would return a time. It throws what `tryParseTime` does. */
 export function isValidTime(text: string | Uint8Array): boolean {
   return tryParseTime(text) !== undefined;
 }

@@ -66,10 +66,14 @@ function thrownBy(read: () => unknown): object | undefined {
       return { constraint: e.constraint, dateTime: e.dateTime };
     }
     if (e instanceof DurationConstraintError) {
-      return { constraint: e.constraint, duration: e.duration };
+      return e.duration === undefined
+        ? { constraint: e.constraint }
+        : { constraint: e.constraint, duration: e.duration };
     }
     if (e instanceof PeriodConstraintError) {
-      return { constraint: e.constraint, period: e.period };
+      return e.period === undefined
+        ? { constraint: e.constraint }
+        : { constraint: e.constraint, period: e.period };
     }
     throw e;
   }
@@ -486,8 +490,8 @@ describe("a parser's refusal", () => {
         }
       }
       expect(syntax, options).toBeGreaterThan(300);
-      // A parser with an option set refuses some of the values the texts name.
-      if (Object.keys(parser.options).length > 0) {
+      // A parser with an option set on its values refuses some of those the texts name.
+      if (Object.keys(parser.options).some((option) => option !== 'maxLength')) {
         expect(constraint, options).toBeGreaterThan(50);
       } else {
         expect(constraint, options).toBe(0);

@@ -74,22 +74,53 @@ from2026.isValid('2026-01-31'); // true
 from2026.refusal('2025-12-31'); // { constraint: 'MIN', date: { year: 2025, month: 12, day: 31 } }
 ```
 
+### How long a text may be
+
+A date, a time and a date-time are as long as their form is. The text of a span has a limit, since a
+number in it takes any count of leading zeros:
+
+| What is read | Default | At most | Counted in                               |
+| ------------ | ------- | ------- | ---------------------------------------- |
+| A duration   | 64      | 512     | UTF-8 bytes of the text as it is written |
+| A period     | 64      | 512     | UTF-8 bytes of the text as it is written |
+
+The limits are this library's and no standard's. Every value read has a text of 27 bytes or fewer. A
+parser takes a longer text:
+
+```ts
+import { durationParser, durationRefusal } from '@ltr8/datetime';
+
+const long = `PT${'0'.repeat(99)}5S`;
+durationRefusal(long); // { constraint: 'MAX_LENGTH' }
+const parser = durationParser({ maxLength: 256 });
+parser.parse(long); // { nanoseconds: 5000000000n }
+```
+
+A text longer than the greatest limit is for a reader of one's own.
+
+A text past the limit is refused before any of it is read, so it may be a span or not. It is refused
+for the constraint `MAX_LENGTH`: a `DurationConstraintError` or a `PeriodConstraintError` with no
+value, whose message says `is longer than maxLength, 64 UTF-8 bytes`. A refusal tells it from a
+malformed text: `'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as
+`MIN_LENGTH`. Only a text that is read is limited, and never one that is written.
+
 ## What it refuses
 
 The strict form and nothing wider: a date-time has a `T` and an offset, a field has its full width,
 and a day is one its month has in its year. A fraction finer than a nanosecond is refused, and so
 is second `60`, a leap second, which RFC 3339 admits and no value here holds.
 
-| Error                                                               | When                                                  | Carries                    |
-| ------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------- |
-| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`      | the text is not of the form                           | `reason`, `index`          |
-| `DateConstraintError` and one for each other format, a `RangeError` | an option of a parser refuses the value               | `constraint` and the value |
-| `DateTimeTextError`, `SpanTextError`, each a `RangeError`           | a value made by the caller has no text, as year 10000 | `reason`                   |
+| Error                                                               | When                                                        | Carries                                    |
+| ------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------ |
+| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`      | the text is not of the form                                 | `reason`, `index`                          |
+| `DateConstraintError` and one for each other format, a `RangeError` | an option refuses the value, or the length of a span's text | `constraint`, and the value if it was read |
+| `DateTimeTextError`, `SpanTextError`, each a `RangeError`           | a value made by the caller has no text, as year 10000       | `reason`                                   |
 
 An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its
 like answer the same as frozen data and make no error, and `tryParse` and `isValid` throw nothing,
-whatever text they are given. A `Uint8Array` is read through a string, so one longer than the longest
-string the host holds, some 500 million octets in V8, throws the host's `RangeError` from every read.
+with one exception. The octets of a date, a time or a date-time are read through a string, so a
+`Uint8Array` longer than the longest string the host holds, some 500 million octets in V8, throws the
+host's `RangeError` from every read of one. A span's are refused for their length first.
 
 ## Requirements
 

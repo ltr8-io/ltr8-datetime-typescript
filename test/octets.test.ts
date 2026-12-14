@@ -116,13 +116,13 @@ describe('a text given as its octets', () => {
 
   it('is read whatever its length', () => {
     const long = new Uint8Array(100_000).fill(0x39);
-    long.set(octets('PT'), 0);
-    long[long.length - 1] = 0x53;
-    expect(refusal(() => parseDuration(long))).toMatchObject({ reason: 'MAGNITUDE', index: 2 });
-    expect(refusal(() => parseDate(long))).toMatchObject({ reason: 'DIGIT', index: 0 });
-    long.fill(0x30, 2, long.length - 1);
-    long[long.length - 2] = 0x31;
-    expect(parseDuration(long)).toEqual(parseDuration('PT1S'));
+    long.set(octets('2026-01-01T00:00:00.'), 0);
+    long[long.length - 1] = 0x5a;
+    expect(refusal(() => parseDateTime(long))).toMatchObject({
+      reason: 'FRACTION_LENGTH',
+      index: 29,
+    });
+    expect(refusal(() => parseDate(long))).toMatchObject({ reason: 'TRAILING', index: 10 });
   });
 
   it('is read with no octet lost or moved, wherever it stands in a long array', () => {
@@ -131,10 +131,10 @@ describe('a text given as its octets', () => {
     for (let edge = 1024; edge <= 65_536; edge *= 2) {
       for (const index of [edge - 1, edge, edge + 1, edge + 3]) {
         const long = new Uint8Array(100_000).fill(0x30);
-        long.set(octets('PT'), 0);
+        long.set(octets('2026-01-01T00:00:00.'), 0);
         long[index] = 0x78;
-        expect(refusal(() => parseDuration(long))).toMatchObject({ reason: 'DESIGNATOR', index });
-        expect(isValidDuration(long)).toBe(false);
+        expect(refusal(() => parseDateTime(long))).toMatchObject({ reason: 'OFFSET', index });
+        expect(isValidDateTime(long)).toBe(false);
       }
     }
   });
@@ -143,5 +143,10 @@ describe('a text given as its octets', () => {
     expect(() => parseDate(new Uint16Array([0x32]) as unknown as Uint8Array)).toThrow(TypeError);
     expect(tryParseDate(new Uint16Array([0x32]) as unknown as Uint8Array)).toBeUndefined();
     expect(isValidDate([0x32] as unknown as Uint8Array)).toBe(false);
+    // An instance of it by its prototype, and no view.
+    const like = Object.create(Uint8Array.prototype) as Uint8Array;
+    expect(() => parseDate(like)).toThrow(new TypeError('text must be a string or a Uint8Array'));
+    expect([tryParseDate(like), tryParseDuration(like)]).toEqual([undefined, undefined]);
+    expect([isValidDateTime(like), isValidPeriod(like)]).toEqual([false, false]);
   });
 });

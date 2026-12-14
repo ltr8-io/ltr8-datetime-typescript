@@ -3,8 +3,15 @@ import {
   spanSyntaxError,
   type DurationConstraint,
   type DurationRefusal,
-  type SpanSyntaxRefusal,
 } from './errors.js';
+import {
+  brokenLength,
+  lengthRefusal,
+  lengthViolations,
+  settledLengths,
+  type LengthConstraint,
+  type LengthOptions,
+} from './length.js';
 import {
   boundConflicts,
   boundsOutOfRange,
@@ -12,7 +19,9 @@ import {
   fractionDigitsOutOfRange,
   fractionStep,
   limitOf,
+  isText,
   refusal,
+  requireIsText,
   requireNone,
   requireOptions,
   requireText,
@@ -29,7 +38,7 @@ import { durationFault, required, type Duration } from './values.js';
  * The options of a duration parser, each unset where it is absent. A bound is a duration, and
  * the bounds compare signed values: `-PT1H` is below `PT0S`.
  */
-export interface DurationOptions {
+export interface DurationOptions extends LengthOptions {
   /** The least duration admitted. */
   readonly min?: Duration;
   /** The duration every duration admitted is greater than. */
@@ -61,33 +70,41 @@ export interface DurationParser {
   /**
    * The duration `text` names, if the options admit it.
    *
-   * @throws SpanSyntaxError if the text is not a duration
-   * @throws DurationConstraintError if it is one and an option refuses it
+   * @throws DurationConstraintError if the options refuse the text's length, whatever the text, or the
+   *   text is a duration and they refuse it
+   * @throws SpanSyntaxError if the text is of a length they admit and is not a duration
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
   readonly parse: (text: string | Uint8Array) => Duration;
-  /** The duration `text` names, or undefined where it is not one or an option refuses it. */
+  /**
+   * The duration `text` names, or undefined where it is not one or an option refuses it. It throws
+   * nothing.
+   */
   readonly tryParse: (text: string | Uint8Array) => Duration | undefined;
-  /** Whether `parse` would return a duration. */
+  /** Whether `parse` would return a duration. It throws nothing. */
   readonly isValid: (text: string | Uint8Array) => boolean;
   /**
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a duration: where the text is no duration, the reason, index and detail a
-   * `SpanSyntaxError` states, and where it is one and an option refuses it, the constraint and
-   * the duration a `DurationConstraintError` states. The answer is frozen.
+   * `SpanSyntaxError` states, and where an option refuses it, the constraint a
+   * `DurationConstraintError` states and, but for a length, the duration. The answer is frozen.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
   readonly refusal: (text: string | Uint8Array) => DurationRefusal | undefined;
   /**
-   * The first option `duration` breaks, or undefined where every one admits it.
+   * The first option `duration` breaks, or undefined where every one admits it. A length is a text's
+   * and no duration's, so neither length is judged.
    *
    * @throws TypeError if `duration` is not a duration by its types
    * @throws RangeError if its magnitude is past 2^63 - 1 nanoseconds
    */
   readonly violation: (duration: Duration) => DurationConstraint | undefined;
-  /** The options set, and no other; each duration is a frozen copy of the one given. */
-  readonly options: DurationOptions;
+  /**
+   * The options set and `maxLength`, at its default where it was not given, and no other; each
+   * duration is a frozen copy of the one given.
+   */
+  readonly options: DurationOptions & { readonly maxLength: number };
 }
 
 const DURATION: Kind<Duration> = {
@@ -115,18 +132,15 @@ const DURATION: Kind<Duration> = {
  *
  * The text is a string, or the octets of one as a `Uint8Array`, ASCII or UTF-8, read where they
  * are: an octet past ASCII is refused where it stands, and a refusal's index counts octets.
+ * It is of at most 64 UTF-8 bytes, and {@link durationParser} makes a parser of another limit.
  *
  * @returns the duration the text names, frozen
+ * @throws DurationConstraintError if the text is longer, for `MAX_LENGTH`
  * @throws SpanSyntaxError if the text is not of the form, or is outside the range
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function parseDuration(text: string | Uint8Array): Duration {
-  const read = requireText(text);
-  const duration = scanDuration(read, true);
-  if ('reason' in duration) {
-    throw spanSyntaxError(duration, read);
-  }
-  return duration;
+  return PLAIN.parse(text);
 }
 
 /**
@@ -134,25 +148,25 @@ export function parseDuration(text: string | Uint8Array): Duration {
  * nothing: what is neither a string nor a `Uint8Array` names no duration.
  */
 export function tryParseDuration(text: string | Uint8Array): Duration | undefined {
-  return scanned(text, scanDuration);
+  return PLAIN.tryParse(text);
 }
 
 /** Whether `parseDuration` would return a duration. It throws nothing. */
 export function isValidDuration(text: string | Uint8Array): boolean {
-  return tryParseDuration(text) !== undefined;
+  return PLAIN.isValid(text);
 }
 
 /**
  * Why and where `parseDuration` would refuse `text`, as data and without an error made, or
- * undefined where it would return a duration. The answer is frozen, and is what the
- * `SpanSyntaxError` of `parseDuration` states: the same reason, index and detail, the index
- * counting the UTF-16 units of a string and the octets of a `Uint8Array`.
+ * undefined where it would return a duration. The answer is frozen, and is what the error of
+ * `parseDuration` states: the reason, index and detail of a `SpanSyntaxError`, the index counting the
+ * UTF-16 units of a string and the octets of a `Uint8Array`, or the constraint of a
+ * `DurationConstraintError`, `MAX_LENGTH`.
  *
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
-export function durationRefusal(text: string | Uint8Array): SpanSyntaxRefusal | undefined {
-  const duration = scanDuration(requireText(text), true);
-  return 'reason' in duration ? duration : undefined;
+export function durationRefusal(text: string | Uint8Array): DurationRefusal | undefined {
+  return PLAIN.refusal(text);
 }
 
 /**
@@ -176,7 +190,9 @@ function violationsOf(options: DurationOptions): OptionViolation<keyof DurationO
   // Judged first, though listed last, so that a bound of another type is a TypeError before any
   // is compared.
   const outOfRange = boundsOutOfRange(options, DURATION);
+  const lengths = lengthViolations(options);
   const out: OptionViolation<keyof DurationOptions>[] = [
+    ...lengths,
     ...boundConflicts(options, DURATION),
     ...fractionDigitsOutOfRange(options.fractionDigits),
   ];
@@ -202,7 +218,8 @@ function violationsOf(options: DurationOptions): OptionViolation<keyof DurationO
 
 /**
  * Every option of `options` that no duration parser can be built with, none where one can:
- * first the bounds that conflict, both forms of the lower side, both of the upper, then a range
+ * first the lengths, each out of its range or the least above the greatest; then the bounds that
+ * conflict, both forms of the lower side, both of the upper, then a range
  * left empty; then `fractionDigits` out of its range; then `multipleOf` not greater than zero;
  * then each duration whose magnitude is past 2^63 - 1 nanoseconds, in the order `min`,
  * `exclusiveMin`, `max`, `exclusiveMax`, `multipleOf`. An option is listed once.
@@ -210,7 +227,7 @@ function violationsOf(options: DurationOptions): OptionViolation<keyof DurationO
  * Each violation is frozen.
  *
  * @throws TypeError if `options` is not an object, a bound or `multipleOf` is not a duration by
- *   its types, or `fractionDigits` is not a number
+ *   its types, or `fractionDigits` or a length is not a number
  */
 export function durationOptionViolations(
   options: DurationOptions,
@@ -224,21 +241,23 @@ export function durationOptionViolations(
  *
  * @throws RangeError at the first of the violations `durationOptionViolations` answers
  * @throws TypeError if `options` is not an object, a bound or `multipleOf` is not a duration by
- *   its types, or `fractionDigits` is not a number
+ *   its types, or `fractionDigits` or a length is not a number
  */
 export function durationParser(options: DurationOptions = {}): DurationParser {
   requireNone(violationsOf(options));
+  const lengths = settledLengths(options);
   const bounds = resolvedBounds(options, DURATION);
   const fractionDigits = options.fractionDigits;
   const grid = BigInt(fractionStep(fractionDigits));
   const multipleOf =
     options.multipleOf === undefined ? undefined : DURATION.copy(options.multipleOf);
-  const resolved: DurationOptions = Object.freeze({
+  const resolved: DurationParser['options'] = Object.freeze({
+    ...lengths,
     ...bounds,
     ...(fractionDigits === undefined ? {} : { fractionDigits }),
     ...(multipleOf === undefined ? {} : { multipleOf }),
   });
-  const judge = (duration: Duration): DurationConstraint | undefined => {
+  const judge = (duration: Duration): Exclude<DurationConstraint, LengthConstraint> | undefined => {
     const nanos = duration.nanoseconds;
     if (nanos % grid !== 0n) {
       return 'FRACTION_DIGITS';
@@ -251,7 +270,7 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
       ? 'MULTIPLE_OF'
       : undefined;
   };
-  const limitText = (broken: DurationConstraint): string => {
+  const limitText = (broken: Exclude<DurationConstraint, LengthConstraint>): string => {
     if (broken === 'FRACTION_DIGITS') {
       return String(fractionDigits);
     }
@@ -259,12 +278,24 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
     return limit === undefined ? '' : writeDuration(limit);
   };
   const tryParse = (text: string | Uint8Array): Duration | undefined => {
-    const duration = tryParseDuration(text);
+    if (!isText(text) || brokenLength(text, lengths) !== undefined) {
+      return undefined;
+    }
+    const duration = scanned(text, scanDuration);
     return duration === undefined || judge(duration) !== undefined ? undefined : duration;
   };
   return Object.freeze({
     parse: (text: string | Uint8Array): Duration => {
-      const duration = parseDuration(text);
+      requireIsText(text);
+      const length = brokenLength(text, lengths);
+      if (length !== undefined) {
+        throw new DurationConstraintError(length, undefined, lengthRefusal(length, text, lengths));
+      }
+      const read = requireText(text);
+      const duration = scanDuration(read, true);
+      if ('reason' in duration) {
+        throw spanSyntaxError(duration, read);
+      }
       const broken = judge(duration);
       if (broken !== undefined) {
         throw new DurationConstraintError(
@@ -278,6 +309,11 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
     tryParse,
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): DurationRefusal | undefined => {
+      requireIsText(text);
+      const length = brokenLength(text, lengths);
+      if (length !== undefined) {
+        return Object.freeze({ constraint: length });
+      }
       const duration = scanDuration(requireText(text), true);
       if ('reason' in duration) {
         return duration;
@@ -292,3 +328,6 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
     options: resolved,
   });
 }
+
+/** The parser of no option, which the plain functions read by. */
+const PLAIN = durationParser();

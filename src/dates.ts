@@ -108,14 +108,17 @@ export function parseDate(text: string | Uint8Array): PlainDate {
 }
 
 /**
- * The date `text` names, or undefined where `parseDate` would refuse it. It throws nothing:
- * what is neither a string nor a `Uint8Array` names no date.
+ * The date `text` names, or undefined where `parseDate` would refuse it: what is neither a string nor a
+ * `Uint8Array` names no date.
+ *
+ * It throws nothing but the host's `RangeError`, for a `Uint8Array` longer than the longest string
+ * the host holds.
  */
 export function tryParseDate(text: string | Uint8Array): PlainDate | undefined {
   return scanned(text, scanDate);
 }
 
-/** Whether `parseDate` would return a date. It throws nothing. */
+/** Whether `parseDate` would return a date. It throws what `tryParseDate` does. */
 export function isValidDate(text: string | Uint8Array): boolean {
   return tryParseDate(text) !== undefined;
 }

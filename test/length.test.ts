@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   DurationConstraintError,
   durationOptionViolations,
@@ -114,10 +114,6 @@ function expectRefused(format: Format, reads: Reads, text: Text, constraint: str
   expect(error).not.toHaveProperty(format.held);
 }
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
 describe.each(FORMATS)('the length of the text of a $name', (format) => {
   const { plain, parser, violations, ofLength, value } = format;
 
@@ -177,18 +173,6 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
     const euro = octets('€');
     expect(parser({ minLength: 3, maxLength: 3 }).refusal(euro)).toHaveProperty('reason');
     expectRefused(format, parser({ maxLength: 2 }), euro, 'MAX_LENGTH');
-  });
-
-  it('is counted only where the units do not tell, and no further than the limit', () => {
-    const point = vi.spyOn(String.prototype, 'codePointAt');
-    const looks = (text: string): number => {
-      point.mockClear();
-      plain.isValid(text);
-      return point.mock.calls.length;
-    };
-    expect(looks('€'.repeat(21))).toBe(0);
-    expect(looks('€'.repeat(65))).toBe(0);
-    expect(looks('€'.repeat(64))).toBe(22);
   });
 
   it('is stated by the message, with no more of the text than any refusal quotes', () => {

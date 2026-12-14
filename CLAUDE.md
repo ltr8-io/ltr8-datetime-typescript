@@ -176,8 +176,8 @@ publisher fails its last step with E401.
 - Functions over plain data.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue.
-- `src/index.ts` is the whole surface, an explicit list, and the one place a comment says what:
-  what a caller may pass and what comes back.
+- `src/index.ts` is the whole surface, an explicit list. Its comment, and that of each exported
+  declaration, says what: what a caller may pass and what comes back.
 - A behaviour is pinned by a test that asserts results exactly, and a fix's test is shown to fail
   without the fix.
 - No literal control, BOM, NEL, LS or PS character and no lone surrogate in source or tests:
@@ -197,22 +197,27 @@ Each is easy to break silently; the test that holds it is named.
   fields' ranges**, so that one text has one refusal (`reason.test.ts`, `span-reason.test.ts`).
 - **A refusal's reason and index are the contract**: UTF-16 units of a string, octets of a
   `Uint8Array` (`octets.test.ts`, `refusal.test.ts`).
-- **A refusal as data is the one the error carries**, of the functions and of a parser alike: the
-  error is made from the data (`refusal.test.ts`).
+- **A refusal as data is the one the error carries**, of the functions and of a parser alike
+  (`refusal.test.ts`).
 - **A time keeps its offset as it is written**, one beyond eighteen hours included, and `-00:00` is
   told from `Z` and equal to it in time (`unknown-offset.test.ts`, `text.test.ts`).
 - **Times and date-times are ordered by the instant, and a time's bound judges its time of day in
   UTC**, whatever the offset (`order.test.ts`, `parser.test.ts`).
 - **A duration is nanoseconds within 2^63 - 1 and a period months within 32 bits**, zero is never
   negative, and no calendar turns one into the other (`span-reason.test.ts`).
-- **A component is judged by its count of digits before a `bigint` is made of it**, so no text of a
-  span meets the host's own limit (`span-reason.test.ts`, on a stand-in for a host that holds little).
+- **A span's text of a length the options refuse is refused before any of it is read**, as a
+  constraint and with no value. A length counts UTF-8 bytes, so that every port refuses the same
+  texts, and by default is at most 64. A date, a time and a date-time are as long as their form is
+  (`length.test.ts`, `utf8-length.test.ts`).
+- **A component is judged by its count of significant digits before a `bigint` is made of it**, so
+  no text of a span meets the host's own limit (`span-reason.test.ts`, on a stand-in for a host that
+  holds little).
 - **A value in range is read back from its text** (`text.test.ts`).
 - **Options no parser can be made with are every violation, in the order a parser judges them**, and
   the first is what the factory throws (`parser.test.ts`, `span-parser.test.ts`).
-- **What a message quotes of a refused text is safe to log**: at most 40 code points, with controls,
-  format characters, line separators and lone surrogates escaped (`quoting.test.ts`,
-  `refusal-message.test.ts`).
+- **What a message quotes of a refused text is safe to log**: at most 40 code points of a string and
+  40 octets of a `Uint8Array`, with controls, format characters, line separators and lone surrogates
+  escaped (`quoting.test.ts`, `refusal-message.test.ts`).
 - **Every case of the hub's suite runs and passes, skipping none** (`test/hub/datetime.test.ts`). A
   failing case is a defect of the library or of the case, and either is an issue at the hub: neither
   the reader nor the case is bent to pass.

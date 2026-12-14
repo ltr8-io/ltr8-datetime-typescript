@@ -430,6 +430,12 @@ function within(index: number, length: number): number {
   return index;
 }
 
+/** `octets` as a view of a larger array, with a digit before it and after it. */
+function viewOf(octets: Uint8Array): Uint8Array {
+  const buffer = Uint8Array.from([0x31, ...octets, 0x30]);
+  return buffer.subarray(1, 1 + octets.length);
+}
+
 /**
  * `index`, an index into the UTF-8 octets of `text`, as the code-point index a case states.
  *
@@ -532,7 +538,11 @@ function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
 
   if (c.octets !== undefined) {
     // Octets that are no UTF-8: the index a case states counts them, as the library's does.
-    out.push(...question(c.octets, '(octets)', (at) => at, c.octets.length));
+    const { length } = c.octets;
+    out.push(
+      ...question(c.octets, '(octets)', (at) => at, length),
+      ...question(viewOf(c.octets), '(a view of octets)', (at) => at, length),
+    );
     return out;
   }
   const input = c.input;
@@ -542,7 +552,11 @@ function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
   // has no UTF-8, so such a text is asked as a string alone.
   if (!hasLoneSurrogate(input)) {
     const octets = new TextEncoder().encode(input);
-    out.push(...question(octets, '(octets)', (at) => codePointOfOctet(input, at), octets.length));
+    const index = (at: number): number => codePointOfOctet(input, at);
+    out.push(
+      ...question(octets, '(octets)', index, octets.length),
+      ...question(viewOf(octets), '(a view of octets)', index, octets.length),
+    );
   }
 
   // The option a value breaks is asked of the value too, where the case's text names one. A length
@@ -579,6 +593,6 @@ function judge(c: HubCase): string[] {
 }
 
 /** What the suite comes to at the pinned commit. It changes with the pin. */
-const COUNTS: Counts = { run: 4112, skipped: {} };
+const COUNTS: Counts = { run: 4544, skipped: {} };
 
 describeHubSuite('ltr8-datetime', FORMATS, judge, COUNTS);

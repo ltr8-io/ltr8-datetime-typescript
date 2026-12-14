@@ -5,8 +5,10 @@
  *
  * - `OUT_OF_RANGE`: the option's value is not one it can have: a bound that is not a value of
  *   the format, `fractionDigits` that is not an integer from 0 to 9, `multipleOf` that is not
- *   greater than zero or not a value of the format.
- * - `CONFLICT`: the option and {@link OptionViolation.other} admit no value between them. Both
+ *   greater than zero or not a value of the format, `minLength` that is not an integer from 0 to
+ *   512 and `maxLength` that is not one from 1 to 512.
+ * - `CONFLICT`: the option and {@link OptionViolation.other} admit nothing between them. `minLength`
+ *   is above `maxLength`, given or by default. Or both
  *   forms of one side are set, `min` with `exclusiveMin` or `max` with `exclusiveMax`, where a
  *   bound is one or the other; or the lower bound is after the upper; or the two are one value
  *   and either is exclusive.
@@ -15,14 +17,14 @@ export type OptionRule = 'OUT_OF_RANGE' | 'CONFLICT';
 
 /**
  * One reason options make no parser, as frozen plain data. An option is named as the options
- * object spells it: `min`, `exclusiveMax`, `fractionDigits`, `multipleOf`.
+ * object spells it: `min`, `exclusiveMax`, `fractionDigits`, `multipleOf`, `maxLength`.
  */
 export interface OptionViolation<Option extends string> {
   /** What is wrong. */
   readonly rule: OptionRule;
   /** The option at fault, named as the options object spells it. */
   readonly option: Option;
-  /** For `CONFLICT`: the option it admits no value with. Absent otherwise. */
+  /** For `CONFLICT`: the option it admits nothing with. Absent otherwise. */
   readonly other?: Option;
   /** The index of a list entry at fault: never present, no option being a list. */
   readonly index?: number;
@@ -64,14 +66,10 @@ const CHUNK = 4096;
  * a UTF-16 unit, so that an index into the one is the index into the other. Every character of
  * every form is ASCII, where an octet of UTF-8 is its character; an octet past ASCII is a
  * character past it, which no form holds, and is refused where it stands as any other is.
- * Undefined for what is neither.
  */
-function textOf(text: string | Uint8Array): string | undefined {
+function textOf(text: string | Uint8Array): string {
   if (typeof text === 'string') {
     return text;
-  }
-  if (!(text instanceof Uint8Array)) {
-    return undefined;
   }
   let out = '';
   for (let at = 0; at < text.length; at += CHUNK) {
@@ -80,13 +78,26 @@ function textOf(text: string | Uint8Array): string | undefined {
   return out;
 }
 
+/**
+ * Whether a value given as a text is one: a caller outside the type checker may give anything. An
+ * object that only inherits from `Uint8Array` is an instance of it and no view, and throws where its
+ * length is asked.
+ */
+export function isText(text: unknown): text is string | Uint8Array {
+  return typeof text === 'string' || (ArrayBuffer.isView(text) && text instanceof Uint8Array);
+}
+
 /** @throws TypeError if `text` is neither a string nor a `Uint8Array` */
-export function requireText(text: string | Uint8Array): string {
-  const read = textOf(text);
-  if (read === undefined) {
+export function requireIsText(text: string | Uint8Array): void {
+  if (!isText(text)) {
     throw new TypeError('text must be a string or a Uint8Array');
   }
-  return read;
+}
+
+/** @throws TypeError if `text` is neither a string nor a `Uint8Array` */
+export function requireText(text: string | Uint8Array): string {
+  requireIsText(text);
+  return textOf(text);
 }
 
 /** What `scan` reads of `text` without explaining, or undefined for what is no text. */
@@ -94,8 +105,7 @@ export function scanned<T>(
   text: string | Uint8Array,
   scan: (text: string, explain: false) => T | undefined,
 ): T | undefined {
-  const read = textOf(text);
-  return read === undefined ? undefined : scan(read, false);
+  return isText(text) ? scan(textOf(text), false) : undefined;
 }
 
 /** @throws TypeError if `options` is not an object */

@@ -130,14 +130,17 @@ export function parseDateTime(text: string | Uint8Array): OffsetDateTime {
 }
 
 /**
- * The date-time `text` names, or undefined where `parseDateTime` would refuse it. It throws
- * nothing: what is neither a string nor a `Uint8Array` names no date-time.
+ * The date-time `text` names, or undefined where `parseDateTime` would refuse it: what is neither a string nor a
+ * `Uint8Array` names no date-time.
+ *
+ * It throws nothing but the host's `RangeError`, for a `Uint8Array` longer than the longest string
+ * the host holds.
  */
 export function tryParseDateTime(text: string | Uint8Array): OffsetDateTime | undefined {
   return scanned(text, scanDateTime);
 }
 
-/** Whether `parseDateTime` would return a date-time. It throws nothing. */
+/** Whether `parseDateTime` would return a date-time. It throws what `tryParseDateTime` does. */
 export function isValidDateTime(text: string | Uint8Array): boolean {
   return tryParseDateTime(text) !== undefined;
 }

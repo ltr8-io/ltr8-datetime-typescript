@@ -3,14 +3,23 @@ import {
   spanSyntaxError,
   type PeriodConstraint,
   type PeriodRefusal,
-  type SpanSyntaxRefusal,
 } from './errors.js';
+import {
+  brokenLength,
+  lengthRefusal,
+  lengthViolations,
+  settledLengths,
+  type LengthConstraint,
+  type LengthOptions,
+} from './length.js';
 import {
   boundConflicts,
   boundsOutOfRange,
   brokenBound,
   limitOf,
+  isText,
   refusal,
+  requireIsText,
   requireNone,
   requireOptions,
   requireText,
@@ -27,7 +36,7 @@ import { periodFault, required, type Period } from './values.js';
  * The options of a period parser, each unset where it is absent. A bound is a period, and the
  * bounds compare numbers of months: `P1Y` and `P12M` are one bound.
  */
-export interface PeriodOptions {
+export interface PeriodOptions extends LengthOptions {
   /** The least period admitted. */
   readonly min?: Period;
   /** The period every period admitted is greater than. */
@@ -52,33 +61,41 @@ export interface PeriodParser {
   /**
    * The period `text` names, if the options admit it.
    *
-   * @throws SpanSyntaxError if the text is not a period
-   * @throws PeriodConstraintError if it is one and an option refuses it
+   * @throws PeriodConstraintError if the options refuse the text's length, whatever the text, or the
+   *   text is a period and they refuse it
+   * @throws SpanSyntaxError if the text is of a length they admit and is not a period
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
   readonly parse: (text: string | Uint8Array) => Period;
-  /** The period `text` names, or undefined where it is not one or an option refuses it. */
+  /**
+   * The period `text` names, or undefined where it is not one or an option refuses it. It throws
+   * nothing.
+   */
   readonly tryParse: (text: string | Uint8Array) => Period | undefined;
-  /** Whether `parse` would return a period. */
+  /** Whether `parse` would return a period. It throws nothing. */
   readonly isValid: (text: string | Uint8Array) => boolean;
   /**
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a period: where the text is no period, the reason, index and detail a
-   * `SpanSyntaxError` states, and where it is one and an option refuses it, the constraint and
-   * the period a `PeriodConstraintError` states. The answer is frozen.
+   * `SpanSyntaxError` states, and where an option refuses it, the constraint a
+   * `PeriodConstraintError` states and, but for a length, the period. The answer is frozen.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
   readonly refusal: (text: string | Uint8Array) => PeriodRefusal | undefined;
   /**
-   * The first option `period` breaks, or undefined where every one admits it.
+   * The first option `period` breaks, or undefined where every one admits it. A length is a text's
+   * and no period's, so neither length is judged.
    *
    * @throws TypeError if `period` is not a period by its types
    * @throws RangeError if its months are out of their range
    */
   readonly violation: (period: Period) => PeriodConstraint | undefined;
-  /** The options set, and no other; each period is a frozen copy of the one given. */
-  readonly options: PeriodOptions;
+  /**
+   * The options set and `maxLength`, at its default where it was not given, and no other; each
+   * period is a frozen copy of the one given.
+   */
+  readonly options: PeriodOptions & { readonly maxLength: number };
 }
 
 const PERIOD: Kind<Period> = {
@@ -102,18 +119,15 @@ const PERIOD: Kind<Period> = {
  *
  * The text is a string, or the octets of one as a `Uint8Array`, ASCII or UTF-8, read where they
  * are: an octet past ASCII is refused where it stands, and a refusal's index counts octets.
+ * It is of at most 64 UTF-8 bytes, and {@link periodParser} makes a parser of another limit.
  *
  * @returns the period the text names, frozen
+ * @throws PeriodConstraintError if the text is longer, for `MAX_LENGTH`
  * @throws SpanSyntaxError if the text is not of the form, or is outside the range
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function parsePeriod(text: string | Uint8Array): Period {
-  const read = requireText(text);
-  const period = scanPeriod(read, true);
-  if ('reason' in period) {
-    throw spanSyntaxError(period, read);
-  }
-  return period;
+  return PLAIN.parse(text);
 }
 
 /**
@@ -121,25 +135,25 @@ export function parsePeriod(text: string | Uint8Array): Period {
  * what is neither a string nor a `Uint8Array` names no period.
  */
 export function tryParsePeriod(text: string | Uint8Array): Period | undefined {
-  return scanned(text, scanPeriod);
+  return PLAIN.tryParse(text);
 }
 
 /** Whether `parsePeriod` would return a period. It throws nothing. */
 export function isValidPeriod(text: string | Uint8Array): boolean {
-  return tryParsePeriod(text) !== undefined;
+  return PLAIN.isValid(text);
 }
 
 /**
  * Why and where `parsePeriod` would refuse `text`, as data and without an error made, or
- * undefined where it would return a period. The answer is frozen, and is what the
- * `SpanSyntaxError` of `parsePeriod` states: the same reason, index and detail, the index
- * counting the UTF-16 units of a string and the octets of a `Uint8Array`.
+ * undefined where it would return a period. The answer is frozen, and is what the error of
+ * `parsePeriod` states: the reason, index and detail of a `SpanSyntaxError`, the index counting the
+ * UTF-16 units of a string and the octets of a `Uint8Array`, or the constraint of a
+ * `PeriodConstraintError`, `MAX_LENGTH`.
  *
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
-export function periodRefusal(text: string | Uint8Array): SpanSyntaxRefusal | undefined {
-  const period = scanPeriod(requireText(text), true);
-  return 'reason' in period ? period : undefined;
+export function periodRefusal(text: string | Uint8Array): PeriodRefusal | undefined {
+  return PLAIN.refusal(text);
 }
 
 /**
@@ -160,7 +174,10 @@ function violationsOf(options: PeriodOptions): OptionViolation<keyof PeriodOptio
   requireOptions(options);
   const step = options.multipleOf;
   const stepFault = step === undefined ? undefined : periodFault(step, 'multipleOf');
-  const out: OptionViolation<keyof PeriodOptions>[] = [...boundsOutOfRange(options, PERIOD)];
+  const out: OptionViolation<keyof PeriodOptions>[] = [
+    ...lengthViolations(options),
+    ...boundsOutOfRange(options, PERIOD),
+  ];
   if (stepFault !== undefined) {
     out.push({
       rule: 'OUT_OF_RANGE',
@@ -181,15 +198,15 @@ function violationsOf(options: PeriodOptions): OptionViolation<keyof PeriodOptio
 
 /**
  * Every option of `options` that no period parser can be built with, none where one can: first
- * each period whose months are out of their range, in the order `min`, `exclusiveMin`, `max`,
+ * the lengths, each out of its range or the least above the greatest; then each period whose months are out of their range, in the order `min`, `exclusiveMin`, `max`,
  * `exclusiveMax`, `multipleOf`; then the bounds that conflict, both forms of the lower side,
  * both of the upper, then a range left empty; then `multipleOf` not more than zero. An option
  * is listed once.
  *
  * Each violation is frozen.
  *
- * @throws TypeError if `options` is not an object, or a bound or `multipleOf` is not a period by
- *   its types
+ * @throws TypeError if `options` is not an object, a bound or `multipleOf` is not a period by its
+ *   types, or a length is not a number
  */
 export function periodOptionViolations(
   options: PeriodOptions,
@@ -202,18 +219,20 @@ export function periodOptionViolations(
  * option set it admits every period, as `parsePeriod` does.
  *
  * @throws RangeError at the first of the violations `periodOptionViolations` answers
- * @throws TypeError if `options` is not an object, or a bound or `multipleOf` is not a period by
- *   its types
+ * @throws TypeError if `options` is not an object, a bound or `multipleOf` is not a period by its
+ *   types, or a length is not a number
  */
 export function periodParser(options: PeriodOptions = {}): PeriodParser {
   requireNone(violationsOf(options));
+  const lengths = settledLengths(options);
   const bounds = resolvedBounds(options, PERIOD);
   const multipleOf = options.multipleOf === undefined ? undefined : PERIOD.copy(options.multipleOf);
-  const resolved: PeriodOptions = Object.freeze({
+  const resolved: PeriodParser['options'] = Object.freeze({
+    ...lengths,
     ...bounds,
     ...(multipleOf === undefined ? {} : { multipleOf }),
   });
-  const judge = (period: Period): PeriodConstraint | undefined => {
+  const judge = (period: Period): Exclude<PeriodConstraint, LengthConstraint> | undefined => {
     const bound = brokenBound(period, bounds, PERIOD.order);
     if (bound !== undefined) {
       return bound;
@@ -223,12 +242,24 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
       : undefined;
   };
   const tryParse = (text: string | Uint8Array): Period | undefined => {
-    const period = tryParsePeriod(text);
+    if (!isText(text) || brokenLength(text, lengths) !== undefined) {
+      return undefined;
+    }
+    const period = scanned(text, scanPeriod);
     return period === undefined || judge(period) !== undefined ? undefined : period;
   };
   return Object.freeze({
     parse: (text: string | Uint8Array): Period => {
-      const period = parsePeriod(text);
+      requireIsText(text);
+      const length = brokenLength(text, lengths);
+      if (length !== undefined) {
+        throw new PeriodConstraintError(length, undefined, lengthRefusal(length, text, lengths));
+      }
+      const read = requireText(text);
+      const period = scanPeriod(read, true);
+      if ('reason' in period) {
+        throw spanSyntaxError(period, read);
+      }
       const broken = judge(period);
       if (broken !== undefined) {
         const limit = broken === 'MULTIPLE_OF' ? multipleOf : limitOf(bounds, broken);
@@ -243,6 +274,11 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
     tryParse,
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): PeriodRefusal | undefined => {
+      requireIsText(text);
+      const length = brokenLength(text, lengths);
+      if (length !== undefined) {
+        return Object.freeze({ constraint: length });
+      }
       const period = scanPeriod(requireText(text), true);
       if ('reason' in period) {
         return period;
@@ -257,3 +293,6 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
     options: resolved,
   });
 }
+
+/** The parser of no option, which the plain functions read by. */
+const PLAIN = periodParser();

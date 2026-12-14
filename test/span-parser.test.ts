@@ -86,8 +86,8 @@ function messageOf(build: () => unknown): string {
 
 describe('a span parser with no option set', () => {
   it('sets none and admits every value', () => {
-    expect(durationParser().options).toEqual({});
-    expect(periodParser().options).toEqual({});
+    expect(durationParser().options).toEqual({ maxLength: 64 });
+    expect(periodParser().options).toEqual({ maxLength: 64 });
     expect(durationParser({}).parse('-PT9223372036.854775807S')).toEqual(duration(-LONGEST));
     expect(periodParser().parse('-P2147483648M')).toEqual(period(-2_147_483_648));
     expect(durationParser().violation(duration(LONGEST))).toBeUndefined();
@@ -98,7 +98,7 @@ describe('a span parser with no option set', () => {
 });
 
 describe('the options of a span parser', () => {
-  it('are the options given, and no other', () => {
+  it('are the options given and maxLength, and no other', () => {
     const durations = durationParser({
       exclusiveMin: duration(0n),
       max: HOUR,
@@ -106,6 +106,7 @@ describe('the options of a span parser', () => {
       multipleOf: QUARTER,
     });
     expect(durations.options).toEqual({
+      maxLength: 64,
       exclusiveMin: duration(0n),
       max: HOUR,
       fractionDigits: 3,
@@ -115,6 +116,7 @@ describe('the options of a span parser', () => {
       'exclusiveMin',
       'fractionDigits',
       'max',
+      'maxLength',
       'multipleOf',
     ]);
     const periods = periodParser({
@@ -123,6 +125,7 @@ describe('the options of a span parser', () => {
       multipleOf: period(3),
     });
     expect(periods.options).toEqual({
+      maxLength: 64,
       min: period(1),
       exclusiveMax: period(24),
       multipleOf: period(3),

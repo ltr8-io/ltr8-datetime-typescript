@@ -67,7 +67,7 @@ describe('the message of a refusal', () => {
     expect(messageOf(parseDuration, 'PT1S\u001B[31m')).toBe(
       '"PT1S\\u001B[31m" has U+001B at index 4, after its form is complete',
     );
-    expect(messageOf(parseDuration, `P${'9'.repeat(100)}D`)).toBe(
+    expect(messageOf(parseDuration, `P${'9'.repeat(60)}D`)).toBe(
       `"P${'9'.repeat(39)}..." has a magnitude past 9223372036.854775807 seconds, 2^63 - 1 nanoseconds`,
     );
     expect(messageOf(parsePeriod, 'P1Y"\\')).toBe(

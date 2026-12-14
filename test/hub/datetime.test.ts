@@ -593,6 +593,6 @@ function judge(c: HubCase): string[] {
 }
 
 /** What the suite comes to at the pinned commit. It changes with the pin. */
-const COUNTS: Counts = { run: 4544, skipped: {} };
+const COUNTS: Counts = { run: 4548, skipped: {} };
 
 describeHubSuite('ltr8-datetime', FORMATS, judge, COUNTS);

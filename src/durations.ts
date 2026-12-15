@@ -133,7 +133,7 @@ const DURATION: Kind<Duration> = {
  *
  * The text is a string, or the octets of one as a `Uint8Array`, ASCII or UTF-8, read where they
  * are: an octet past ASCII is refused where it stands, and a refusal's index counts octets.
- * It is of at most 64 UTF-8 bytes, and {@link durationParser} makes a parser of another limit.
+ * It is of at most 64 code points, and {@link durationParser} makes a parser of another limit.
  *
  * @returns the duration the text names, frozen
  * @throws DurationConstraintError if the text is longer, for `MAX_LENGTH`

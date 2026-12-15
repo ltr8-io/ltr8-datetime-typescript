@@ -3,7 +3,7 @@
 A TypeScript library for the dates and times of RFC 3339, and for the durations and periods cut
 from its Appendix A as XML Schema 1.1 Part 2 cuts ISO 8601's duration. Its runtime dependencies
 are of the ltr8 family alone: it may depend on another ltr8 library, and on nothing outside the
-family. It has one, `@ltr8/unicode-units`, which counts a text in UTF-8 bytes, names a code point
+family. It has one, `@ltr8/unicode-units`, which counts a text in code points, names a code point
 and quotes a refused text, and `scripts/smoke.sh` checks that the packed archive installs nothing
 but itself and that. Until the units library is published, `package.json` takes it by commit,
 `github:ltr8-io/ltr8-unicode-units-typescript#<sha>`, which a release replaces with the published
@@ -209,8 +209,9 @@ Each is easy to break silently; the test that holds it is named.
 - **A duration is nanoseconds within 2^63 - 1 and a period months within 32 bits**, zero is never
   negative, and no calendar turns one into the other (`span-reason.test.ts`).
 - **A span's text of a length the options refuse is refused before any of it is read**, as a
-  constraint and with no value. A length counts UTF-8 bytes, so that every port refuses the same
-  texts, and by default is at most 64. A date, a time and a date-time are as long as their form is
+  constraint and with no value. A length counts code points, a lone surrogate and each maximal
+  subpart of octets that is not UTF-8 counting one, so that every port refuses the same texts, and
+  by default is at most 64. A date, a time and a date-time are as long as their form is
   (`length.test.ts`).
 - **A component is judged by its count of significant digits before a `bigint` is made of it**, so
   no text of a span meets the host's own limit (`span-reason.test.ts`, on a stand-in for a host that

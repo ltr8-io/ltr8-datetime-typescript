@@ -52,11 +52,11 @@ describe('a refused text quoted', () => {
   it('quotes a text refused for its length as any other', () => {
     const text = `P${'1'.repeat(80)}\u3164Y`;
     expect(messageOf(() => parseDuration(text))).toBe(
-      `${quote(text)} is longer than maxLength, 64 UTF-8 bytes`,
+      `${quote(text)} is longer than maxLength, 64 code points`,
     );
     const octets = Uint8Array.of(0x50, 0xc3, 0xa9);
     expect(messageOf(() => periodParser({ minLength: 5 }).parse(octets))).toBe(
-      '"Pé" is shorter than minLength, 5 UTF-8 bytes',
+      '"Pé" is shorter than minLength, 5 code points',
     );
   });
 });

@@ -7,7 +7,7 @@ import { parseDate, parseDuration, periodParser } from '../src/index.js';
  * code points, each control, separator, lone surrogate and invisible character escaped by a frozen
  * set, the Hangul fillers among them, and `"` and `\`.
  */
-const MIXED = '\u0007\u0085​\u{E0001}  \uD800ᅟㅤﾠ\uDC00é';
+const MIXED = '\u0007\u0085\u200B\u{E0001}\u2028\u2029\uD800\u115F\u3164\uFFA0\uDC00é';
 
 const QUOTED =
   '"\\u0007\\u0085\\u200B\\u{E0001}\\u2028\\u2029\\uD800\\u115F\\u3164\\uFFA0\\uDC00é"';
@@ -50,7 +50,7 @@ describe('a refused text quoted', () => {
   });
 
   it('quotes a text refused for its length as any other', () => {
-    const text = `P${'1'.repeat(80)}ㅤY`;
+    const text = `P${'1'.repeat(80)}\u3164Y`;
     expect(messageOf(() => parseDuration(text))).toBe(
       `${quote(text)} is longer than maxLength, 64 UTF-8 bytes`,
     );

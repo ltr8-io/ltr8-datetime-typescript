@@ -102,7 +102,7 @@ export function parseDate(text: string | Uint8Array): PlainDate {
   const read = requireText(text);
   const date = scanDate(read, true);
   if ('reason' in date) {
-    throw dateTimeSyntaxError(date, read);
+    throw dateTimeSyntaxError(date, text);
   }
   return date;
 }

@@ -124,7 +124,7 @@ export function parseDateTime(text: string | Uint8Array): OffsetDateTime {
   const read = requireText(text);
   const dateTime = scanDateTime(read, true);
   if ('reason' in dateTime) {
-    throw dateTimeSyntaxError(dateTime, read);
+    throw dateTimeSyntaxError(dateTime, text);
   }
   return dateTime;
 }

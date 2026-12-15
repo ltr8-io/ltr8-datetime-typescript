@@ -125,7 +125,8 @@ host's `RangeError` from every read of one. A span's are refused for their lengt
 ## Requirements
 
 - Node 24 or later, or a current browser. The library uses no Node built-in and no DOM API.
-- No dependencies.
+- One dependency, `@ltr8/unicode-units`, of the same family, which counts a text in UTF-8 bytes
+  and quotes a refused one. Nothing outside the family.
 - ESM and CommonJS builds, with type declarations for each.
 
 ## Building

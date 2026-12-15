@@ -258,7 +258,7 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
       const read = requireText(text);
       const period = scanPeriod(read, true);
       if ('reason' in period) {
-        throw spanSyntaxError(period, read);
+        throw spanSyntaxError(period, text);
       }
       const broken = judge(period);
       if (broken !== undefined) {

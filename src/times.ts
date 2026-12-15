@@ -122,7 +122,7 @@ export function parseTime(text: string | Uint8Array): OffsetTime {
   const read = requireText(text);
   const time = scanTime(read, true);
   if ('reason' in time) {
-    throw dateTimeSyntaxError(time, read);
+    throw dateTimeSyntaxError(time, text);
   }
   return time;
 }

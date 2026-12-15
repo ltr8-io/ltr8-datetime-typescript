@@ -108,9 +108,9 @@ describe('a text given as its octets', () => {
     expect(isValidPeriod(Uint8Array.of(...octets('P1M'), 0xff))).toBe(false);
   });
 
-  it('is quoted in a message as the characters of its octets, which a log holds as written', () => {
+  it('is quoted in a message as the text its UTF-8 encodes, which a log holds as written', () => {
     const { message } = refusal(() => parseDate(Uint8Array.of(...octets('2026-01-01'), 0xff)));
-    expect(message).toBe('"2026-01-01\u00ff" has U+00FF at index 10, after its form is complete');
+    expect(message).toBe('"2026-01-01\ufffd" has U+00FF at index 10, after its form is complete');
     expect(isLogSafe(message)).toBe(true);
   });
 

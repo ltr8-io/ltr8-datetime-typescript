@@ -1,5 +1,5 @@
+import { codePointName, quote } from '@ltr8/unicode-units';
 import type { LengthConstraint } from './length.js';
-import { quote } from './quoting.js';
 import type { Duration, OffsetDateTime, OffsetTime, Period, PlainDate } from './values.js';
 
 /**
@@ -276,9 +276,11 @@ export type PeriodRefusal = SpanSyntaxRefusal | PeriodConstraintRefusal;
  * Thrown when text is not a date, a time or a date-time of RFC 3339's form, or names one no
  * value holds. {@link reason} and {@link index} say what was wrong and where, and are the same
  * in every port of this library. {@link detail} and the message are for reading and may change:
- * the message quotes the text as every `ltr8-*` library does,
- * its first 40 code points, escaping each control, format and separator character, a lone
- * surrogate, `"` and `\`, so that no text can break or forge a line of a log.
+ * the message is the text quoted by ltr8-unicode-units' quotation, as every `ltr8-*` library
+ * quotes it, then the detail, and holds nothing else of the text. The quotation is of its first
+ * 40 code points, the octets of a `Uint8Array` read as UTF-8, escaping each control, separator
+ * and invisible character, a lone surrogate, `"` and `\` by a frozen set, so that no text can
+ * break or forge a line of a log.
  */
 export class DateTimeSyntaxError extends SyntaxError {
   override readonly name = 'DateTimeSyntaxError';
@@ -300,7 +302,12 @@ export class DateTimeSyntaxError extends SyntaxError {
    */
   readonly detail: string;
 
-  constructor(reason: DateTimeSyntaxReason, index: number, detail: string, text: string) {
+  constructor(
+    reason: DateTimeSyntaxReason,
+    index: number,
+    detail: string,
+    text: string | Uint8Array,
+  ) {
     super(`${quote(text)} ${detail}`);
     this.reason = reason;
     this.index = index;
@@ -334,7 +341,7 @@ export class SpanSyntaxError extends SyntaxError {
    */
   readonly detail: string;
 
-  constructor(reason: SpanSyntaxReason, index: number, detail: string, text: string) {
+  constructor(reason: SpanSyntaxReason, index: number, detail: string, text: string | Uint8Array) {
     super(`${quote(text)} ${detail}`);
     this.reason = reason;
     this.index = index;
@@ -493,16 +500,19 @@ export class PeriodConstraintError extends RangeError {
   }
 }
 
-/** The error that states `refusal` of `text`, the text a scan read. */
+/** The error that states `refusal` of `text`, the text as the caller gave it. */
 export function dateTimeSyntaxError(
   refusal: DateTimeSyntaxRefusal,
-  text: string,
+  text: string | Uint8Array,
 ): DateTimeSyntaxError {
   return new DateTimeSyntaxError(refusal.reason, refusal.index, refusal.detail, text);
 }
 
-/** The error that states `refusal` of `text`, the text a scan read. */
-export function spanSyntaxError(refusal: SpanSyntaxRefusal, text: string): SpanSyntaxError {
+/** The error that states `refusal` of `text`, the text as the caller gave it. */
+export function spanSyntaxError(
+  refusal: SpanSyntaxRefusal,
+  text: string | Uint8Array,
+): SpanSyntaxError {
   return new SpanSyntaxError(refusal.reason, refusal.index, refusal.detail, text);
 }
 
@@ -514,5 +524,5 @@ export function shown(text: string, index: number): string {
   const codePoint = text.codePointAt(index) ?? 0;
   return codePoint > 0x20 && codePoint < 0x7f
     ? `'${String.fromCodePoint(codePoint)}'`
-    : `U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`;
+    : codePointName(codePoint);
 }

@@ -294,7 +294,7 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
       const read = requireText(text);
       const duration = scanDuration(read, true);
       if ('reason' in duration) {
-        throw spanSyntaxError(duration, read);
+        throw spanSyntaxError(duration, text);
       }
       const broken = judge(duration);
       if (broken !== undefined) {

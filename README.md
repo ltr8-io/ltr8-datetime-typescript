@@ -37,7 +37,7 @@ import {
 
 parseDate('2026-01-31'); // { year: 2026, month: 1, day: 31 }
 tryParseDate('2026-1-31'); // undefined
-dateRefusal('2026-02-30'); // { reason: 'DAY', index: 8, detail: 'has day 30, outside 01 to 28 in 2026-02' }
+dateRefusal('2026-02-30'); // { reason: 'DAY', index: 8, detail: 'has a day at index 8 that is 00 or past the last of its month' }
 isValidTime('10:15:30'); // false: a time has an offset
 
 const at = parseDateTime('2026-01-31t10:15:30.500+05:30');
@@ -71,7 +71,7 @@ A parser holds a value to bounds, to a number of fraction digits, or to a step:
 ```ts
 const from2026 = dateParser({ min: parseDate('2026-01-01') });
 from2026.isValid('2026-01-31'); // true
-from2026.refusal('2025-12-31'); // { constraint: 'MIN', date: { year: 2025, month: 12, day: 31 } }
+from2026.refusal('2025-12-31'); // { constraint: 'MIN' }
 ```
 
 ### How long a text may be
@@ -100,8 +100,8 @@ parser.parse(long); // { nanoseconds: 5000000000n }
 A text longer than the greatest limit is for a reader of one's own.
 
 A text past the limit is refused before any of it is read, so it may be a span or not. It is refused
-for the constraint `MAX_LENGTH`: a `DurationConstraintError` or a `PeriodConstraintError` with no
-value, whose message says `is longer than maxLength, 64 code points`. A refusal tells it from a
+for the constraint `MAX_LENGTH`: a `DurationConstraintError` or a `PeriodConstraintError`, whose
+message says `the text is longer than maxLength, 64 code points`. A refusal tells it from a
 malformed text: `'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as
 `MIN_LENGTH`. Only a text that is read is limited, and never one that is written.
 
@@ -111,14 +111,21 @@ The strict form and nothing wider: a date-time has a `T` and an offset, a field 
 and a day is one its month has in its year. A fraction finer than a nanosecond is refused, and so
 is second `60`, a leap second, which RFC 3339 admits and no value here holds.
 
-| Error                                                               | When                                                        | Carries                                    |
-| ------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------ |
-| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`      | the text is not of the form                                 | `reason`, `index`                          |
-| `DateConstraintError` and one for each other format, a `RangeError` | an option refuses the value, or the length of a span's text | `constraint`, and the value if it was read |
-| `DateTimeTextError`, `SpanTextError`, each a `RangeError`           | a value made by the caller has no text, as year 10000       | `reason`                                   |
+| Error                                                               | When                                                        | Carries           |
+| ------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------- |
+| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`      | the text is not of the form                                 | `reason`, `index` |
+| `DateConstraintError` and one for each other format, a `RangeError` | an option refuses the value, or the length of a span's text | `constraint`      |
+| `DateTimeTextError`, `SpanTextError`, each a `RangeError`           | a value made by the caller has no text, as year 10000       | `reason`          |
 
 A minor version may add a reason or a constraint; a caller that matches every reason or every
 constraint keeps a default case.
+
+A refusal holds nothing of the input, and is safe to log. Its message states the reason and the
+index, as `the text has a month at index 5 outside 01 to 12`, or the option and its value, as
+`the date is before min 2026-01-01`, or the limit a text's length broke. No message, field or cause
+holds a character or an octet of the text, a field read from it, or the value it names or a writer
+was given, and no refusal keeps another error as its cause. A caller that shows its text quotes it
+itself, with `@ltr8/unicode-units`' `quote`.
 
 An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its
 like answer the same as frozen data and make no error, and `tryParse` and `isValid` throw nothing,
@@ -129,8 +136,8 @@ host's `RangeError` from every read of one. A span's are refused for their lengt
 ## Requirements
 
 - Node 24 or later, or a current browser. The library uses no Node built-in and no DOM API.
-- One dependency, `@ltr8/unicode-units`, of the same family, which counts a text in code points
-  and quotes a refused one. Nothing outside the family.
+- One dependency, `@ltr8/unicode-units`, of the same family, which counts a text in code points.
+  Nothing outside the family.
 - ESM and CommonJS builds, with type declarations for each.
 
 ## Building

@@ -1,6 +1,4 @@
-import { codePointName, quote } from '@ltr8/unicode-units';
 import type { LengthConstraint } from './length.js';
-import type { Duration, OffsetDateTime, OffsetTime, Period, PlainDate } from './values.js';
 
 /**
  * What was wrong with a text refused as a date, a time or a date-time, in the order a text is
@@ -177,7 +175,7 @@ export interface DateTimeSyntaxRefusal {
    * octets of a `Uint8Array`. Every reason names one.
    */
   readonly index: number;
-  /** What is wrong, as a predicate on the text that does not quote it; for reading. */
+  /** What is wrong and where, as a predicate on the text that holds nothing of it; for reading. */
   readonly detail: string;
 }
 
@@ -193,7 +191,7 @@ export interface SpanSyntaxRefusal {
    * octets of a `Uint8Array`. Every reason names one.
    */
   readonly index: number;
-  /** What is wrong, as a predicate on the text that does not quote it; for reading. */
+  /** What is wrong and where, as a predicate on the text that holds nothing of it; for reading. */
   readonly detail: string;
 }
 
@@ -204,8 +202,6 @@ export interface SpanSyntaxRefusal {
 export interface DateConstraintRefusal {
   /** The option that refused the date. */
   readonly constraint: DateConstraint;
-  /** The date refused, frozen. */
-  readonly date: PlainDate;
 }
 
 /**
@@ -215,8 +211,6 @@ export interface DateConstraintRefusal {
 export interface TimeConstraintRefusal {
   /** The option that refused the time. */
   readonly constraint: TimeConstraint;
-  /** The time refused, frozen, in the offset it was written in. */
-  readonly time: OffsetTime;
 }
 
 /**
@@ -226,8 +220,6 @@ export interface TimeConstraintRefusal {
 export interface DateTimeConstraintRefusal {
   /** The option that refused the date-time. */
   readonly constraint: DateTimeConstraint;
-  /** The date-time refused, frozen, in the offset it was written in. */
-  readonly dateTime: OffsetDateTime;
 }
 
 /**
@@ -237,11 +229,6 @@ export interface DateTimeConstraintRefusal {
 export interface DurationConstraintRefusal {
   /** The option that refused the text or the duration. */
   readonly constraint: DurationConstraint;
-  /**
-   * The duration refused, frozen. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: a text is
-   * refused for its length before it is read.
-   */
-  readonly duration?: Duration;
 }
 
 /**
@@ -251,11 +238,6 @@ export interface DurationConstraintRefusal {
 export interface PeriodConstraintRefusal {
   /** The option that refused the text or the period. */
   readonly constraint: PeriodConstraint;
-  /**
-   * The period refused, frozen. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: a text is
-   * refused for its length before it is read.
-   */
-  readonly period?: Period;
 }
 
 /**
@@ -282,12 +264,10 @@ export type PeriodRefusal = SpanSyntaxRefusal | PeriodConstraintRefusal;
 /**
  * Thrown when text is not a date, a time or a date-time of RFC 3339's form, or names one no
  * value holds. {@link reason} and {@link index} say what was wrong and where, and are the same
- * in every port of this library. {@link detail} and the message are for reading and may change:
- * the message is the text quoted by ltr8-unicode-units' quotation, as every `ltr8-*` library
- * quotes it, then the detail, and holds nothing else of the text. The quotation is of its first
- * 40 code points, the octets of a `Uint8Array` read as UTF-8, escaping each control, separator
- * and invisible character, a lone surrogate, `"` and `\` by a frozen set, so that no text can
- * break or forge a line of a log.
+ * in every port of this library. {@link detail} and the message are for reading and may change.
+ * The message is `the text` and the detail, and like every field holds nothing of the text,
+ * neither a character of it nor a field read from it, so that it is safe to log. A caller that
+ * shows its text quotes it itself, with `@ltr8/unicode-units`' `quote`.
  */
 export class DateTimeSyntaxError extends SyntaxError {
   override readonly name = 'DateTimeSyntaxError';
@@ -304,18 +284,14 @@ export class DateTimeSyntaxError extends SyntaxError {
   readonly index: number;
 
   /**
-   * What is wrong, as a predicate on the text that does not quote it, so that a caller can lead
-   * with its own subject: `has day 30, outside 01 to 28 in 2023-02`.
+   * What is wrong and where, as a predicate on the text that holds nothing of it, so that a
+   * caller can lead with its own subject: `has a day at index 8 that is 00 or past the last of its
+   * month`.
    */
   readonly detail: string;
 
-  constructor(
-    reason: DateTimeSyntaxReason,
-    index: number,
-    detail: string,
-    text: string | Uint8Array,
-  ) {
-    super(`${quote(text)} ${detail}`);
+  constructor(reason: DateTimeSyntaxReason, index: number, detail: string) {
+    super(`the text ${detail}`);
     this.reason = reason;
     this.index = index;
     this.detail = detail;
@@ -326,7 +302,7 @@ export class DateTimeSyntaxError extends SyntaxError {
  * Thrown when text is not a duration or a period of the form read, or names one outside the
  * span's range. {@link reason} and {@link index} say what was wrong and where, and are the same
  * in every port of this library. {@link detail} and the message are for reading and may change,
- * and the message is as safe to log as {@link DateTimeSyntaxError}'s.
+ * and hold nothing of the text, as {@link DateTimeSyntaxError}'s do.
  */
 export class SpanSyntaxError extends SyntaxError {
   override readonly name = 'SpanSyntaxError';
@@ -343,13 +319,14 @@ export class SpanSyntaxError extends SyntaxError {
   readonly index: number;
 
   /**
-   * What is wrong, as a predicate on the text that does not quote it, so that a caller can lead
-   * with its own subject: `has 'Y' at index 2, a component a duration does not hold`.
+   * What is wrong and where, as a predicate on the text that holds nothing of it, so that a
+   * caller can lead with its own subject: `has a component at index 2 a duration does not hold`,
+   * and why.
    */
   readonly detail: string;
 
-  constructor(reason: SpanSyntaxReason, index: number, detail: string, text: string | Uint8Array) {
-    super(`${quote(text)} ${detail}`);
+  constructor(reason: SpanSyntaxReason, index: number, detail: string) {
+    super(`the text ${detail}`);
     this.reason = reason;
     this.index = index;
     this.detail = detail;
@@ -357,13 +334,13 @@ export class SpanSyntaxError extends SyntaxError {
 }
 
 /**
- * Thrown by `dateText`, `timeText` and `dateTimeText` when the value's fields hold what RFC
- * 3339's form does not write: it is refused, and not written as text `parse` would refuse or
- * read to another value. {@link reason} says which part the form does not write. A value has no
- * position, so there is no index. The message is for reading and may change.
+ * Thrown by `dateText`, `timeText` and `dateTimeText` when the value's fields hold what RFC 3339's form does
+ * not write: it is refused, and not written as text `parse` would refuse or read to another
+ * value. {@link reason} says which part the form does not write. A value has no position, so
+ * there is no index. The message says the reason too, holds nothing of the value, and may change.
  *
  * A value that is none of its type, month 13 or a field that is no integer, is no such refusal:
- * it is a plain `RangeError`, or a `TypeError`.
+ * it is a plain `RangeError`, or a `TypeError`, which names the field at fault and what it holds.
  */
 export class DateTimeTextError extends RangeError {
   override readonly name = 'DateTimeTextError';
@@ -371,8 +348,8 @@ export class DateTimeTextError extends RangeError {
   /** What the form does not write. */
   readonly reason: DateTimeTextReason;
 
-  constructor(reason: DateTimeTextReason, message: string) {
-    super(message);
+  constructor(reason: DateTimeTextReason) {
+    super('the value has no RFC 3339 text: its year is outside 0000 to 9999');
     this.reason = reason;
   }
 }
@@ -380,8 +357,8 @@ export class DateTimeTextError extends RangeError {
 /**
  * Thrown by `durationText` and `periodText` when the value is past what the form reads: it is
  * refused, and not written as text `parse` would refuse. {@link reason} says which range it is
- * past. A value has no position, so there is no index. The message is for reading and may
- * change.
+ * past. A value has no position, so there is no index. The message says the reason too, holds
+ * nothing of the value, and may change.
  */
 export class SpanTextError extends RangeError {
   override readonly name = 'SpanTextError';
@@ -389,8 +366,12 @@ export class SpanTextError extends RangeError {
   /** What the form does not write. */
   readonly reason: SpanTextReason;
 
-  constructor(reason: SpanTextReason, message: string) {
-    super(message);
+  constructor(reason: SpanTextReason) {
+    super(
+      reason === 'MAGNITUDE'
+        ? 'the value has no text of the form: its magnitude is past 2^63 - 1 nanoseconds'
+        : 'the value has no text of the form: its months are outside -2147483648 to 2147483647',
+    );
     this.reason = reason;
   }
 }
@@ -398,7 +379,9 @@ export class SpanTextError extends RangeError {
 /**
  * Thrown by a date parser's `parse` when the text is a date and the parser's options refuse it:
  * another type than {@link DateTimeSyntaxError}, so that text not of the form and a date outside
- * the options are told apart. The message is for reading and may change.
+ * the options are told apart. {@link constraint} names the option. The message states the option
+ * and its value, the parser's own, and nothing of the text or the date it names; it is for reading
+ * and may change.
  */
 export class DateConstraintError extends RangeError {
   override readonly name = 'DateConstraintError';
@@ -406,19 +389,16 @@ export class DateConstraintError extends RangeError {
   /** The option that refused the date. */
   readonly constraint: DateConstraint;
 
-  /** The date refused. */
-  readonly date: PlainDate;
-
-  constructor(constraint: DateConstraint, date: PlainDate, message: string) {
+  constructor(constraint: DateConstraint, message: string) {
     super(message);
     this.constraint = constraint;
-    this.date = date;
   }
 }
 
 /**
  * Thrown by a time parser's `parse` when the text is a time and the parser's options refuse it.
- * The message is for reading and may change.
+ * The message states the option and its value, and nothing of the text or the time it names; it
+ * is for reading and may change.
  */
 export class TimeConstraintError extends RangeError {
   override readonly name = 'TimeConstraintError';
@@ -426,19 +406,16 @@ export class TimeConstraintError extends RangeError {
   /** The option that refused the time. */
   readonly constraint: TimeConstraint;
 
-  /** The time refused, in the offset it was written in. */
-  readonly time: OffsetTime;
-
-  constructor(constraint: TimeConstraint, time: OffsetTime, message: string) {
+  constructor(constraint: TimeConstraint, message: string) {
     super(message);
     this.constraint = constraint;
-    this.time = time;
   }
 }
 
 /**
  * Thrown by a date-time parser's `parse` when the text is a date-time and the parser's options
- * refuse it. The message is for reading and may change.
+ * refuse it. The message states the option and its value, and nothing of the text or the
+ * date-time it names; it is for reading and may change.
  */
 export class DateTimeConstraintError extends RangeError {
   override readonly name = 'DateTimeConstraintError';
@@ -446,20 +423,18 @@ export class DateTimeConstraintError extends RangeError {
   /** The option that refused the date-time. */
   readonly constraint: DateTimeConstraint;
 
-  /** The date-time refused, in the offset it was written in. */
-  readonly dateTime: OffsetDateTime;
-
-  constructor(constraint: DateTimeConstraint, dateTime: OffsetDateTime, message: string) {
+  constructor(constraint: DateTimeConstraint, message: string) {
     super(message);
     this.constraint = constraint;
-    this.dateTime = dateTime;
   }
 }
 
 /**
  * Thrown when the options of a duration parser, or the default `maxLength` of `parseDuration`,
- * refuse a text for its length, or the options refuse the duration it names: another type than {@link SpanSyntaxError}, so that text not of the form and one
- * outside the options are told apart. The message is for reading and may change.
+ * refuse a text for its length, or the options refuse the duration it names: another type than
+ * {@link SpanSyntaxError}, so that text not of the form and one outside the options are told
+ * apart. The message states the option and its value, and nothing of the text or the duration it
+ * names; it is for reading and may change.
  */
 export class DurationConstraintError extends RangeError {
   override readonly name = 'DurationConstraintError';
@@ -467,24 +442,16 @@ export class DurationConstraintError extends RangeError {
   /** The option that refused the text or the duration. */
   readonly constraint: DurationConstraint;
 
-  /**
-   * The duration refused. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: the text was not
-   * read.
-   */
-  declare readonly duration?: Duration;
-
-  constructor(constraint: DurationConstraint, duration: Duration | undefined, message: string) {
+  constructor(constraint: DurationConstraint, message: string) {
     super(message);
     this.constraint = constraint;
-    if (duration !== undefined) {
-      this.duration = duration;
-    }
   }
 }
 
 /**
  * Thrown when the options of a period parser, or the default `maxLength` of `parsePeriod`, refuse a
- * text for its length, or the options refuse the period it names. The message is for reading and may change.
+ * text for its length, or the options refuse the period it names. The message states the option
+ * and its value, and nothing of the text or the period it names; it is for reading and may change.
  */
 export class PeriodConstraintError extends RangeError {
   override readonly name = 'PeriodConstraintError';
@@ -492,60 +459,18 @@ export class PeriodConstraintError extends RangeError {
   /** The option that refused the text or the period. */
   readonly constraint: PeriodConstraint;
 
-  /**
-   * The period refused. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: the text was not
-   * read.
-   */
-  declare readonly period?: Period;
-
-  constructor(constraint: PeriodConstraint, period: Period | undefined, message: string) {
+  constructor(constraint: PeriodConstraint, message: string) {
     super(message);
     this.constraint = constraint;
-    if (period !== undefined) {
-      this.period = period;
-    }
   }
 }
 
-/** The error that states `refusal` of `text`, the text as the caller gave it. */
-export function dateTimeSyntaxError(
-  refusal: DateTimeSyntaxRefusal,
-  text: string | Uint8Array,
-): DateTimeSyntaxError {
-  return new DateTimeSyntaxError(refusal.reason, refusal.index, refusal.detail, text);
+/** The error that states `refusal`. */
+export function dateTimeSyntaxError(refusal: DateTimeSyntaxRefusal): DateTimeSyntaxError {
+  return new DateTimeSyntaxError(refusal.reason, refusal.index, refusal.detail);
 }
 
-/** The error that states `refusal` of `text`, the text as the caller gave it. */
-export function spanSyntaxError(
-  refusal: SpanSyntaxRefusal,
-  text: string | Uint8Array,
-): SpanSyntaxError {
-  return new SpanSyntaxError(refusal.reason, refusal.index, refusal.detail, text);
-}
-
-/**
- * Whether a scan explains a refusal, and of what it was given: `'string'` or `'octets'` where it
- * does, and `false` where only whether the text is read is asked.
- */
-export type Explain = false | Explaining;
-
-/** What a scan that explains a refusal was given. */
-export type Explaining = 'string' | 'octets';
-
-/** How a scan of `text`, as the caller gave it, explains a refusal. */
-export function explaining(text: string | Uint8Array): Explaining {
-  return typeof text === 'string' ? 'string' : 'octets';
-}
-
-/**
- * The character at `index` as a message shows it: itself in quotes where it is printable ASCII,
- * and otherwise its code point, or the lone surrogate it is. Octets are scanned as the characters
- * of their values, and one past ASCII is no code point, so it is named as the octet it is.
- */
-export function shown(text: string, index: number, explain: Explain): string {
-  const codePoint = text.codePointAt(index) ?? 0;
-  if (codePoint > 0x20 && codePoint < 0x7f) return `'${String.fromCodePoint(codePoint)}'`;
-  return explain === 'octets' && codePoint >= 0x80
-    ? `the octet ${codePoint.toString(16).toUpperCase()}`
-    : codePointName(codePoint);
+/** The error that states `refusal`. */
+export function spanSyntaxError(refusal: SpanSyntaxRefusal): SpanSyntaxError {
+  return new SpanSyntaxError(refusal.reason, refusal.index, refusal.detail);
 }

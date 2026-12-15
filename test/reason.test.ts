@@ -144,38 +144,46 @@ describe('a text that is not of the form', () => {
   });
 
   it.each(REFUSALS)(
-    'as a %s, the message of %j quotes the text and leads with it',
+    'as a %s, the message of %j is the detail, of the text and not of any of it',
     (format, text) => {
       const thrown = refusal(format, text);
-      expect(thrown.message.endsWith(`" ${thrown.detail}`)).toBe(true);
-      expect(thrown.message.startsWith('"')).toBe(true);
-      expect(thrown.detail.startsWith('has ') || thrown.detail.startsWith('ends ')).toBe(true);
+      expect(thrown.message).toBe(`the text ${thrown.detail}`);
+      expect(
+        thrown.detail.startsWith('has ') ||
+          thrown.detail.startsWith('ends ') ||
+          thrown.detail.startsWith('continues '),
+      ).toBe(true);
+      expect(thrown.detail).toContain(`at index ${String(thrown.index)}`);
       expect(isLogSafe(thrown.message)).toBe(true);
     },
   );
 
-  it('names the field and its range in the detail', () => {
-    expect(detail('DATE', '2023-02-29')).toBe('has day 29, outside 01 to 28 in 2023-02');
-    expect(detail('DATE', '2024-02-30')).toBe('has day 30, outside 01 to 29 in 2024-02');
-    expect(detail('DATE', '2026-13-01')).toBe('has month 13, outside 01 to 12');
-    expect(detail('TIME', '24:00:00Z')).toBe('has hour 24, outside 00 to 23');
-    expect(detail('TIME', '23:60:00Z')).toBe('has minute 60, outside 00 to 59');
-    expect(detail('TIME', '23:59:61Z')).toBe('has second 61, outside 00 to 59');
-    expect(detail('TIME', '23:59:60Z')).toBe('has second 60, a leap second, which no value holds');
-    expect(detail('TIME', '12:00:00+24:00')).toBe('has offset hour 24, outside 00 to 23');
-    expect(detail('TIME', '12:00:00-00:60')).toBe('has offset minute 60, outside 00 to 59');
+  it('names the field and its range in the detail, and not what the text holds there', () => {
+    expect(detail('DATE', '2023-02-29')).toBe(
+      'has a day at index 8 that is 00 or past the last of its month',
+    );
+    expect(detail('DATE', '2024-02-30')).toBe(
+      'has a day at index 8 that is 00 or past the last of its month',
+    );
+    expect(detail('DATE', '2026-13-01')).toBe('has a month at index 5 outside 01 to 12');
+    expect(detail('TIME', '24:00:00Z')).toBe('has an hour at index 0 past 23');
+    expect(detail('TIME', '23:60:00Z')).toBe('has a minute at index 3 past 59');
+    expect(detail('TIME', '23:59:61Z')).toBe('has a second at index 6 past 60');
+    expect(detail('TIME', '23:59:60Z')).toBe('has a leap second at index 6, which no value holds');
+    expect(detail('TIME', '12:00:00+24:00')).toBe('has an offset hour at index 9 past 23');
+    expect(detail('TIME', '12:00:00-00:60')).toBe('has an offset minute at index 12 past 59');
     expect(detail('TIME', '12:00:00.0000000000Z')).toBe(
-      'has 10 fractional-second digits, more than the nine of a nanosecond, the finest resolution a value holds',
+      'has a tenth fractional-second digit at index 18, finer than a nanosecond, the finest resolution a value holds',
     );
     expect(detail('DATE_TIME', '2026-01-01T00:00:00.123456789012+01:00')).toBe(
-      'has 12 fractional-second digits, more than the nine of a nanosecond, the finest resolution a value holds',
+      'has a tenth fractional-second digit at index 29, finer than a nanosecond, the finest resolution a value holds',
     );
     expect(detail('DATE_TIME', '2026-01-01 00:00:00Z')).toBe(
-      "has U+0020 at index 10, where 'T' or 't' belongs",
+      "has a character other than 'T' or 't' at index 10",
     );
-    expect(detail('DATE', '2026-0x-01')).toBe("has 'x' at index 6, where a digit belongs");
-    expect(detail('DATE', '2026/01-01')).toBe("has '/' at index 4, where '-' belongs");
-    expect(detail('DATE', '2026-01-011')).toBe("has '1' at index 10, after its form is complete");
+    expect(detail('DATE', '2026-0x-01')).toBe('has a character other than a digit at index 6');
+    expect(detail('DATE', '2026/01-01')).toBe("has a character other than '-' at index 4");
+    expect(detail('DATE', '2026-01-011')).toBe('continues at index 10, after its form is complete');
     expect(detail('TIME', '12:00:00')).toBe(
       "ends at index 8, where '.', 'Z', 'z', '+' or '-' belongs",
     );
@@ -183,27 +191,23 @@ describe('a text that is not of the form', () => {
       "ends at index 10, where a digit, 'Z', 'z', '+' or '-' belongs",
     );
     expect(detail('TIME', '12:00:00.5x')).toBe(
-      "has 'x' at index 10, where a digit, 'Z', 'z', '+' or '-' belongs",
+      "has a character other than a digit, 'Z', 'z', '+' or '-' at index 10",
     );
     expect(refusal('TIME', '12:00:00').message).toBe(
-      "\"12:00:00\" ends at index 8, where '.', 'Z', 'z', '+' or '-' belongs",
+      "the text ends at index 8, where '.', 'Z', 'z', '+' or '-' belongs",
     );
   });
 
-  it('shows a character outside printable ASCII as its code point', () => {
-    expect(detail('DATE', '\uFF12026-01-01')).toBe('has U+FF12 at index 0, where a digit belongs');
+  it('names no character, whether or not it is printable ASCII', () => {
+    expect(detail('DATE', '\uFF12026-01-01')).toBe('has a character other than a digit at index 0');
     expect(detail('TIME', '12:00:00\u221201:00')).toBe(
-      "has U+2212 at index 8, where '.', 'Z', 'z', '+' or '-' belongs",
+      "has a character other than '.', 'Z', 'z', '+' or '-' at index 8",
     );
-    expect(detail('DATE', '2026-01-01\u{1F600}')).toBe(
-      'has U+1F600 at index 10, after its form is complete',
-    );
-    expect(detail('DATE', '2026-01-01\uD83D')).toBe(
-      'has U+D83D at index 10, after its form is complete',
-    );
-    expect(detail('DATE', '2026-01-01\u007F')).toBe(
-      'has U+007F at index 10, after its form is complete',
-    );
+    for (const c of ['\u{1F600}', '\uD83D', '\u007F', 'x', '1']) {
+      expect(detail('DATE', `2026-01-01${c}`)).toBe(
+        'continues at index 10, after its form is complete',
+      );
+    }
   });
 
   it('is a TypeError where the text is not a string, and no value where nothing is thrown', () => {

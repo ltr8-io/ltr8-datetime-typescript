@@ -7,12 +7,7 @@
  * from fields already judged.
  */
 
-import {
-  shown,
-  type Explain,
-  type DateTimeSyntaxReason,
-  type DateTimeSyntaxRefusal,
-} from './errors.js';
+import type { DateTimeSyntaxReason, DateTimeSyntaxRefusal } from './errors.js';
 import { lengthOfMonth, type OffsetDateTime, type OffsetTime, type PlainDate } from './values.js';
 
 /** What a scan answers of a text it refuses: the refusal where it explains, and else nothing. */
@@ -42,62 +37,53 @@ const LOWER_T = 0x74;
 const UPPER_Z = 0x5a;
 const LOWER_Z = 0x7a;
 
-export function scanDate(
-  text: string,
-  explain: 'string' | 'octets',
-): PlainDate | DateTimeSyntaxRefusal;
+export function scanDate(text: string, explain: true): PlainDate | DateTimeSyntaxRefusal;
 export function scanDate(text: string, explain: false): PlainDate | undefined;
-export function scanDate(text: string, explain: Explain): PlainDate | Refused {
+export function scanDate(text: string, explain: boolean): PlainDate | Refused {
   const end = form(text, 0, DATE, explain);
   if (typeof end !== 'number') {
     return end;
   }
   if (end < text.length) {
-    return refusedAt(explain, 'TRAILING', end, '', text);
+    return refusedAt(explain, 'TRAILING', end);
   }
   const fault = dateFault(text, 0);
   if (fault !== undefined) {
-    return refusedAt(explain, fault, dateFaultIndex(fault, 0), '', text);
+    return refusedAt(explain, fault, dateFaultIndex(fault, 0));
   }
   return Object.freeze(dateFields(text));
 }
 
-export function scanTime(
-  text: string,
-  explain: 'string' | 'octets',
-): OffsetTime | DateTimeSyntaxRefusal;
+export function scanTime(text: string, explain: true): OffsetTime | DateTimeSyntaxRefusal;
 export function scanTime(text: string, explain: false): OffsetTime | undefined;
-export function scanTime(text: string, explain: Explain): OffsetTime | Refused {
+export function scanTime(text: string, explain: boolean): OffsetTime | Refused {
   const offset = timeForm(text, 0, explain);
   if (typeof offset !== 'number') {
     return offset;
   }
   if (fractionLength(0, offset) > NANO_DIGITS) {
-    return refusedAt(explain, 'FRACTION_LENGTH', FRACTION + NANO_DIGITS, '', text);
+    return refusedAt(explain, 'FRACTION_LENGTH', FRACTION + NANO_DIGITS);
   }
   const fault = timeFault(text, 0, offset);
   if (fault !== undefined) {
-    return refusedAt(explain, fault, timeFaultIndex(fault, 0, offset), '', text);
+    return refusedAt(explain, fault, timeFaultIndex(fault, 0, offset));
   }
   return Object.freeze(timeFields(text, 0, offset));
 }
 
-export function scanDateTime(
-  text: string,
-  explain: 'string' | 'octets',
-): OffsetDateTime | DateTimeSyntaxRefusal;
+export function scanDateTime(text: string, explain: true): OffsetDateTime | DateTimeSyntaxRefusal;
 export function scanDateTime(text: string, explain: false): OffsetDateTime | undefined;
-export function scanDateTime(text: string, explain: Explain): OffsetDateTime | Refused {
+export function scanDateTime(text: string, explain: boolean): OffsetDateTime | Refused {
   const separator = form(text, 0, DATE, explain);
   if (typeof separator !== 'number') {
     return separator;
   }
   if (separator === text.length) {
-    return refusedAt(explain, 'END', separator, DATE_TIME_SEPARATOR, text);
+    return refusedAt(explain, 'END', separator, DATE_TIME_SEPARATOR);
   }
   const c = text.charCodeAt(separator);
   if (c !== UPPER_T && c !== LOWER_T) {
-    return refusedAt(explain, 'SEPARATOR', separator, DATE_TIME_SEPARATOR, text);
+    return refusedAt(explain, 'SEPARATOR', separator, DATE_TIME_SEPARATOR);
   }
   const at = separator + 1;
   const offset = timeForm(text, at, explain);
@@ -105,31 +91,31 @@ export function scanDateTime(text: string, explain: Explain): OffsetDateTime | R
     return offset;
   }
   if (fractionLength(at, offset) > NANO_DIGITS) {
-    return refusedAt(explain, 'FRACTION_LENGTH', at + FRACTION + NANO_DIGITS, '', text);
+    return refusedAt(explain, 'FRACTION_LENGTH', at + FRACTION + NANO_DIGITS);
   }
   const inDate = dateFault(text, 0);
   if (inDate !== undefined) {
-    return refusedAt(explain, inDate, dateFaultIndex(inDate, 0), '', text);
+    return refusedAt(explain, inDate, dateFaultIndex(inDate, 0));
   }
   const inTime = timeFault(text, at, offset);
   if (inTime !== undefined) {
-    return refusedAt(explain, inTime, timeFaultIndex(inTime, at, offset), '', text);
+    return refusedAt(explain, inTime, timeFaultIndex(inTime, at, offset));
   }
   return Object.freeze({ ...dateFields(text), ...timeFields(text, at, offset) });
 }
 
 /** The index after `shape` matched at `at`, or what is answered of a text it does not match. */
-function form(text: string, at: number, shape: string, explain: Explain): number | Refused {
+function form(text: string, at: number, shape: string, explain: boolean): number | Refused {
   for (let k = 0; k < shape.length; k++) {
     const i = at + k;
     const f = shape.charAt(k);
     const expected = f === 'd' ? DIGIT : `'${f}'`;
     if (i === text.length) {
-      return refusedAt(explain, 'END', i, expected, text);
+      return refusedAt(explain, 'END', i, expected);
     }
     const c = text.charCodeAt(i);
     if (f === 'd' ? !isDigit(c) : c !== f.charCodeAt(0)) {
-      return refusedAt(explain, f === 'd' ? 'DIGIT' : 'SEPARATOR', i, expected, text);
+      return refusedAt(explain, f === 'd' ? 'DIGIT' : 'SEPARATOR', i, expected);
     }
   }
   return at + shape.length;
@@ -139,7 +125,7 @@ function form(text: string, at: number, shape: string, explain: Explain): number
  * The index of the offset of the time at `at`, which runs to the end of the text, or what is
  * answered of a text that holds no such time.
  */
-function timeForm(text: string, at: number, explain: Explain): number | Refused {
+function timeForm(text: string, at: number, explain: boolean): number | Refused {
   const to = text.length;
   const seconds = form(text, at, TIME, explain);
   if (typeof seconds !== 'number') {
@@ -150,10 +136,10 @@ function timeForm(text: string, at: number, explain: Explain): number | Refused 
   if (i < to && text.charCodeAt(i) === DOT) {
     i++;
     if (i === to) {
-      return refusedAt(explain, 'END', i, DIGIT, text);
+      return refusedAt(explain, 'END', i, DIGIT);
     }
     if (!isDigit(text.charCodeAt(i))) {
-      return refusedAt(explain, 'DIGIT', i, DIGIT, text);
+      return refusedAt(explain, 'DIGIT', i, DIGIT);
     }
     while (i < to && isDigit(text.charCodeAt(i))) {
       i++;
@@ -162,7 +148,7 @@ function timeForm(text: string, at: number, explain: Explain): number | Refused 
   }
   const offset = i;
   if (i === to) {
-    return refusedAt(explain, 'END', i, expected, text);
+    return refusedAt(explain, 'END', i, expected);
   }
   const c = text.charCodeAt(i);
   if (c === UPPER_Z || c === LOWER_Z) {
@@ -174,10 +160,10 @@ function timeForm(text: string, at: number, explain: Explain): number | Refused 
     }
     i = end;
   } else {
-    return refusedAt(explain, 'OFFSET', i, expected, text);
+    return refusedAt(explain, 'OFFSET', i, expected);
   }
   if (i < to) {
-    return refusedAt(explain, 'TRAILING', i, '', text);
+    return refusedAt(explain, 'TRAILING', i);
   }
   return offset;
 }
@@ -300,68 +286,51 @@ function isDigit(c: number): boolean {
 }
 
 function refusedAt(
-  explain: Explain,
+  explain: boolean,
   reason: DateTimeSyntaxReason,
   index: number,
-  expected: string,
-  text: string,
+  expected = '',
 ): Refused {
   return explain
-    ? Object.freeze({ reason, index, detail: detail(explain, reason, index, expected, text) })
+    ? Object.freeze({ reason, index, detail: detail(reason, index, expected) })
     : undefined;
 }
 
-function detail(
-  explain: Explain,
-  reason: DateTimeSyntaxReason,
-  index: number,
-  expected: string,
-  text: string,
-): string {
+/**
+ * The predicate a refusal states, made of its reason, its index and what the form expects there
+ * alone: a refusal holds nothing of the text, so that it is safe to log.
+ */
+function detail(reason: DateTimeSyntaxReason, index: number, expected: string): string {
   const at = String(index);
   switch (reason) {
     case 'DIGIT':
     case 'SEPARATOR':
     case 'OFFSET':
-      return `has ${shown(text, index, explain)} at index ${at}, where ${expected} belongs`;
+      return `has a character other than ${expected} at index ${at}`;
     case 'END':
       return `ends at index ${at}, where ${expected} belongs`;
     case 'TRAILING':
-      return `has ${shown(text, index, explain)} at index ${at}, after its form is complete`;
+      return `continues at index ${at}, after its form is complete`;
     case 'FRACTION_LENGTH':
       return (
-        `has ${String(digitsFrom(text, index - NANO_DIGITS))} fractional-second digits, ` +
-        'more than the nine of a nanosecond, the finest resolution a value holds'
+        `has a tenth fractional-second digit at index ${at}, finer than a nanosecond, ` +
+        'the finest resolution a value holds'
       );
     case 'MONTH':
-      return `has month ${text.slice(index, index + 2)}, outside 01 to 12`;
-    case 'DAY': {
-      const last = lengthOfMonth(number(text, index - 8, 4), number(text, index - 3, 2));
-      return (
-        `has day ${text.slice(index, index + 2)}, outside 01 to ${String(last)} ` +
-        `in ${text.slice(index - 8, index - 1)}`
-      );
-    }
+      return `has a month at index ${at} outside 01 to 12`;
+    case 'DAY':
+      return `has a day at index ${at} that is 00 or past the last of its month`;
     case 'HOUR':
-      return `has hour ${text.slice(index, index + 2)}, outside 00 to 23`;
+      return `has an hour at index ${at} past 23`;
     case 'MINUTE':
-      return `has minute ${text.slice(index, index + 2)}, outside 00 to 59`;
+      return `has a minute at index ${at} past 59`;
     case 'SECOND':
-      return `has second ${text.slice(index, index + 2)}, outside 00 to 59`;
+      return `has a second at index ${at} past 60`;
     case 'LEAP_SECOND':
-      return 'has second 60, a leap second, which no value holds';
+      return `has a leap second at index ${at}, which no value holds`;
     case 'OFFSET_HOUR':
-      return `has offset hour ${text.slice(index, index + 2)}, outside 00 to 23`;
+      return `has an offset hour at index ${at} past 23`;
     case 'OFFSET_MINUTE':
-      return `has offset minute ${text.slice(index, index + 2)}, outside 00 to 59`;
+      return `has an offset minute at index ${at} past 59`;
   }
-}
-
-/** The run ends within the text: a fraction is judged only once the offset after it is. */
-function digitsFrom(text: string, at: number): number {
-  let i = at;
-  while (isDigit(text.charCodeAt(i))) {
-    i++;
-  }
-  return i - at;
 }

@@ -1,6 +1,5 @@
 import { scanTime } from './dateTimeGrammar.js';
 import {
-  explaining,
   dateTimeSyntaxError,
   TimeConstraintError,
   type DateTimeSyntaxRefusal,
@@ -75,8 +74,8 @@ export interface TimeParser {
   /**
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a time: where the text is no time, the reason, index and detail a
-   * `DateTimeSyntaxError` states, and where it is one and an option refuses it, the constraint and
-   * the time a `TimeConstraintError` states. The answer is frozen.
+   * `DateTimeSyntaxError` states, and where it is one and an option refuses it, the constraint a
+   * `TimeConstraintError` states. The answer is frozen, and holds nothing of the text.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
@@ -121,9 +120,9 @@ const TIME: Kind<OffsetTime> = {
  */
 export function parseTime(text: string | Uint8Array): OffsetTime {
   const read = requireText(text);
-  const time = scanTime(read, explaining(text));
+  const time = scanTime(read, true);
   if ('reason' in time) {
-    throw dateTimeSyntaxError(time, text);
+    throw dateTimeSyntaxError(time);
   }
   return time;
 }
@@ -153,7 +152,7 @@ export function isValidTime(text: string | Uint8Array): boolean {
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function timeRefusal(text: string | Uint8Array): DateTimeSyntaxRefusal | undefined {
-  const time = scanTime(requireText(text), explaining(text));
+  const time = scanTime(requireText(text), true);
   return 'reason' in time ? time : undefined;
 }
 
@@ -229,12 +228,7 @@ export function timeParser(options: TimeOptions = {}): TimeParser {
         const limit = broken === 'FRACTION_DIGITS' ? undefined : limitOf(bounds, broken);
         throw new TimeConstraintError(
           broken,
-          time,
-          refusal(
-            broken,
-            writeTime(time),
-            limit === undefined ? String(fractionDigits) : writeTime(limit),
-          ),
+          refusal('time', broken, limit === undefined ? String(fractionDigits) : writeTime(limit)),
         );
       }
       return time;
@@ -242,12 +236,12 @@ export function timeParser(options: TimeOptions = {}): TimeParser {
     tryParse,
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): TimeRefusal | undefined => {
-      const time = scanTime(requireText(text), explaining(text));
+      const time = scanTime(requireText(text), true);
       if ('reason' in time) {
         return time;
       }
       const broken = judge(time);
-      return broken === undefined ? undefined : Object.freeze({ constraint: broken, time });
+      return broken === undefined ? undefined : Object.freeze({ constraint: broken });
     },
     violation: (time: OffsetTime): TimeConstraint | undefined => {
       required(time, 'time', timeFault);

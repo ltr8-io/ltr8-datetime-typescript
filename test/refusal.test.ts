@@ -43,7 +43,7 @@ import {
 
 /**
  * A refusal answered as data is the refusal thrown: the same reason, index and detail, or the
- * same constraint and value, of a string and of its octets, and nothing of a text that is read.
+ * same constraint, of a string and of its octets, and nothing of a text that is read.
  */
 
 type Text = string | Uint8Array;
@@ -56,24 +56,14 @@ function thrownBy(read: () => unknown): object | undefined {
     if (e instanceof DateTimeSyntaxError || e instanceof SpanSyntaxError) {
       return { reason: e.reason, index: e.index, detail: e.detail };
     }
-    if (e instanceof DateConstraintError) {
-      return { constraint: e.constraint, date: e.date };
-    }
-    if (e instanceof TimeConstraintError) {
-      return { constraint: e.constraint, time: e.time };
-    }
-    if (e instanceof DateTimeConstraintError) {
-      return { constraint: e.constraint, dateTime: e.dateTime };
-    }
-    if (e instanceof DurationConstraintError) {
-      return e.duration === undefined
-        ? { constraint: e.constraint }
-        : { constraint: e.constraint, duration: e.duration };
-    }
-    if (e instanceof PeriodConstraintError) {
-      return e.period === undefined
-        ? { constraint: e.constraint }
-        : { constraint: e.constraint, period: e.period };
+    if (
+      e instanceof DateConstraintError ||
+      e instanceof TimeConstraintError ||
+      e instanceof DateTimeConstraintError ||
+      e instanceof DurationConstraintError ||
+      e instanceof PeriodConstraintError
+    ) {
+      return { constraint: e.constraint };
     }
     throw e;
   }
@@ -412,13 +402,13 @@ describe('the refusal of a text', () => {
     expect(dateRefusal('2023-02-30')).toEqual({
       reason: 'DAY',
       index: 8,
-      detail: 'has day 30, outside 01 to 28 in 2023-02',
+      detail: 'has a day at index 8 that is 00 or past the last of its month',
     });
     expect(durationRefusal('P1Y')).toEqual({
       reason: 'COMPONENT',
       index: 2,
       detail:
-        "has 'Y' at index 2, a component a duration does not hold: " +
+        'has a component at index 2 a duration does not hold: ' +
         'a year and a month have no fixed number of seconds',
     });
   });
@@ -499,29 +489,26 @@ describe("a parser's refusal", () => {
     }
   });
 
-  it('names the option and the value where the text is of the form', () => {
+  it('names the option, and not the value, where the text is of the form', () => {
     const dates = dateParser({ min: date(2026, 1, 1) });
     const refused = dates.refusal('2025-12-31');
-    expect(refused).toEqual({ constraint: 'MIN', date: date(2025, 12, 31) });
+    expect(refused).toStrictEqual({ constraint: 'MIN' });
     expect(Object.isFrozen(refused)).toBe(true);
-    expect(refused !== undefined && 'date' in refused && Object.isFrozen(refused.date)).toBe(true);
 
-    expect(timeParser({ fractionDigits: 1 }).refusal('10:00:00.25-00:00')).toEqual({
+    expect(timeParser({ fractionDigits: 1 }).refusal('10:00:00.25-00:00')).toStrictEqual({
       constraint: 'FRACTION_DIGITS',
-      time: { ...time(10, 0, 0, 250_000_000, 0), unknownOffset: true },
     });
     expect(
       dateTimeParser({ exclusiveMax: dateTime(2026, 1, 1, 0, 0, 0, 0, 0) }).refusal(
         '2026-01-01T01:00:00+01:00',
       ),
-    ).toEqual({ constraint: 'EXCLUSIVE_MAX', dateTime: dateTime(2026, 1, 1, 1, 0, 0, 0, 60) });
+    ).toStrictEqual({ constraint: 'EXCLUSIVE_MAX' });
     expect(
       durationParser({ multipleOf: duration(15n * 60n * NANOS_PER_SECOND) }).refusal('PT50M'),
-    ).toEqual({ constraint: 'MULTIPLE_OF', duration: duration(50n * 60n * NANOS_PER_SECOND) });
-    expect(periodParser({ max: period(12) }).refusal(new TextEncoder().encode('P1Y1M'))).toEqual({
-      constraint: 'MAX',
-      period: period(13),
-    });
+    ).toStrictEqual({ constraint: 'MULTIPLE_OF' });
+    expect(
+      periodParser({ max: period(12) }).refusal(new TextEncoder().encode('P1Y1M')),
+    ).toStrictEqual({ constraint: 'MAX' });
   });
 
   it('refuses a text not of the form as such, whatever the options', () => {
@@ -535,7 +522,7 @@ describe("a parser's refusal", () => {
 
   it('needs no receiver', () => {
     const { refusal } = periodParser({ multipleOf: period(12) });
-    expect(refusal('P18M')).toEqual({ constraint: 'MULTIPLE_OF', period: period(18) });
+    expect(refusal('P18M')).toStrictEqual({ constraint: 'MULTIPLE_OF' });
     expect(refusal('P2Y')).toBeUndefined();
   });
 

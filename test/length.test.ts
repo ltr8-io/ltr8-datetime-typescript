@@ -215,12 +215,12 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
     expect(plain.refusal(broken.subarray(0, 64))).toHaveProperty('reason');
   });
 
-  it('is stated by the message, with no more of the text than any refusal quotes', () => {
+  it('is stated by the message, with nothing of the text', () => {
     expect(thrownBy(() => plain.parse('x'.repeat(65)))).toMatchObject({
-      message: `"${'x'.repeat(40)}..." is longer than maxLength, 64 code points`,
+      message: 'the text is longer than maxLength, 64 code points',
     });
     expect(thrownBy(() => parser({ minLength: 5 }).parse(octets('P1M')))).toMatchObject({
-      message: '"P1M" is shorter than minLength, 5 code points',
+      message: 'the text is shorter than minLength, 5 code points',
     });
   });
 
@@ -281,7 +281,7 @@ describe('a length', () => {
   it('is judged before every other option, and is no value', () => {
     const parser = durationParser({ maxLength: 6, max: duration(0n) });
     expect(parser.refusal('PT0001S')).toStrictEqual({ constraint: 'MAX_LENGTH' });
-    expect(parser.refusal('PT001S')).toMatchObject({ constraint: 'MAX', duration: {} });
+    expect(parser.refusal('PT001S')).toStrictEqual({ constraint: 'MAX' });
     expect(durationParser({ maxLength: 4 }).violation(parseDuration('PT100H'))).toBeUndefined();
     expect(periodParser({ maxLength: 3 }).violation(parsePeriod('P100Y'))).toBeUndefined();
   });

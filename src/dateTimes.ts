@@ -1,6 +1,5 @@
 import { scanDateTime } from './dateTimeGrammar.js';
 import {
-  explaining,
   DateTimeConstraintError,
   dateTimeSyntaxError,
   type DateTimeConstraint,
@@ -75,8 +74,8 @@ export interface DateTimeParser {
   /**
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a date-time: where the text is no date-time, the reason, index and detail a
-   * `DateTimeSyntaxError` states, and where it is one and an option refuses it, the constraint and
-   * the date-time a `DateTimeConstraintError` states. The answer is frozen.
+   * `DateTimeSyntaxError` states, and where it is one and an option refuses it, the constraint a
+   * `DateTimeConstraintError` states. The answer is frozen, and holds nothing of the text.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
@@ -123,9 +122,9 @@ const DATE_TIME: Kind<OffsetDateTime> = {
  */
 export function parseDateTime(text: string | Uint8Array): OffsetDateTime {
   const read = requireText(text);
-  const dateTime = scanDateTime(read, explaining(text));
+  const dateTime = scanDateTime(read, true);
   if ('reason' in dateTime) {
-    throw dateTimeSyntaxError(dateTime, text);
+    throw dateTimeSyntaxError(dateTime);
   }
   return dateTime;
 }
@@ -155,7 +154,7 @@ export function isValidDateTime(text: string | Uint8Array): boolean {
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function dateTimeRefusal(text: string | Uint8Array): DateTimeSyntaxRefusal | undefined {
-  const dateTime = scanDateTime(requireText(text), explaining(text));
+  const dateTime = scanDateTime(requireText(text), true);
   return 'reason' in dateTime ? dateTime : undefined;
 }
 
@@ -233,10 +232,9 @@ export function dateTimeParser(options: DateTimeOptions = {}): DateTimeParser {
         const limit = broken === 'FRACTION_DIGITS' ? undefined : limitOf(bounds, broken);
         throw new DateTimeConstraintError(
           broken,
-          dateTime,
           refusal(
+            'date-time',
             broken,
-            writeDateTime(dateTime),
             limit === undefined ? String(fractionDigits) : writeDateTime(limit),
           ),
         );
@@ -246,12 +244,12 @@ export function dateTimeParser(options: DateTimeOptions = {}): DateTimeParser {
     tryParse,
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): DateTimeRefusal | undefined => {
-      const dateTime = scanDateTime(requireText(text), explaining(text));
+      const dateTime = scanDateTime(requireText(text), true);
       if ('reason' in dateTime) {
         return dateTime;
       }
       const broken = judge(dateTime);
-      return broken === undefined ? undefined : Object.freeze({ constraint: broken, dateTime });
+      return broken === undefined ? undefined : Object.freeze({ constraint: broken });
     },
     violation: (dateTime: OffsetDateTime): DateTimeConstraint | undefined => {
       required(dateTime, 'dateTime', dateTimeFault);

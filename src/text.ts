@@ -74,7 +74,7 @@ export function requireDateTimeText(dateTime: OffsetDateTime, name: string): voi
 export function requireDurationText(duration: Duration, name: string): void {
   const fault = durationFault(duration, name);
   if (fault !== undefined) {
-    throw new SpanTextError('MAGNITUDE', fault);
+    throw new SpanTextError('MAGNITUDE');
   }
 }
 
@@ -91,7 +91,7 @@ export function requirePeriodText(period: Period, name: string): void {
     return;
   }
   if (Number.isInteger(period.months)) {
-    throw new SpanTextError('MONTHS_RANGE', fault);
+    throw new SpanTextError('MONTHS_RANGE');
   }
   throw new RangeError(fault);
 }
@@ -103,7 +103,7 @@ function refuse(fault: string | undefined, reason: () => DateTimeTextReason | un
   }
   const unwritten = reason();
   if (unwritten !== undefined) {
-    throw new DateTimeTextError(unwritten, fault);
+    throw new DateTimeTextError(unwritten);
   }
   throw new RangeError(fault);
 }

@@ -1,5 +1,4 @@
 import {
-  explaining,
   DurationConstraintError,
   spanSyntaxError,
   type DurationConstraint,
@@ -88,7 +87,7 @@ export interface DurationParser {
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a duration: where the text is no duration, the reason, index and detail a
    * `SpanSyntaxError` states, and where an option refuses it, the constraint a
-   * `DurationConstraintError` states and, but for a length, the duration. The answer is frozen.
+   * `DurationConstraintError` states. The answer is frozen, and holds nothing of the text.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
@@ -290,20 +289,16 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
       requireIsText(text);
       const length = brokenLength(text, lengths);
       if (length !== undefined) {
-        throw new DurationConstraintError(length, undefined, lengthRefusal(length, text, lengths));
+        throw new DurationConstraintError(length, lengthRefusal(length, lengths));
       }
       const read = requireText(text);
-      const duration = scanDuration(read, explaining(text));
+      const duration = scanDuration(read, true);
       if ('reason' in duration) {
-        throw spanSyntaxError(duration, text);
+        throw spanSyntaxError(duration);
       }
       const broken = judge(duration);
       if (broken !== undefined) {
-        throw new DurationConstraintError(
-          broken,
-          duration,
-          refusal(broken, writeDuration(duration), limitText(broken)),
-        );
+        throw new DurationConstraintError(broken, refusal('duration', broken, limitText(broken)));
       }
       return duration;
     },
@@ -315,12 +310,12 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
       if (length !== undefined) {
         return Object.freeze({ constraint: length });
       }
-      const duration = scanDuration(requireText(text), explaining(text));
+      const duration = scanDuration(requireText(text), true);
       if ('reason' in duration) {
         return duration;
       }
       const broken = judge(duration);
-      return broken === undefined ? undefined : Object.freeze({ constraint: broken, duration });
+      return broken === undefined ? undefined : Object.freeze({ constraint: broken });
     },
     violation: (duration: Duration): DurationConstraint | undefined => {
       required(duration, 'duration', durationFault);

@@ -1,4 +1,4 @@
-import { isLongerThanCodePoints, isShorterThanCodePoints, quote } from '@ltr8/unicode-units';
+import { isLongerThanCodePoints, isShorterThanCodePoints } from '@ltr8/unicode-units';
 import type { OptionViolation } from './options.js';
 
 /** The lengths of a span's text a parser is given, each of which may be left out. */
@@ -92,13 +92,12 @@ export function brokenLength(
   return isLongerThanCodePoints(text, maxLength) ? 'MAX_LENGTH' : undefined;
 }
 
-/** The message of a text refused for its length, which quotes it. */
+/** The message of a text refused for its length, which states the limit and nothing of the text. */
 export function lengthRefusal(
   constraint: LengthConstraint,
-  text: string | Uint8Array,
   { minLength, maxLength }: Lengths,
 ): string {
   return constraint === 'MIN_LENGTH'
-    ? `${quote(text)} is shorter than minLength, ${String(minLength)} code points`
-    : `${quote(text)} is longer than maxLength, ${String(maxLength)} code points`;
+    ? `the text is shorter than minLength, ${String(minLength)} code points`
+    : `the text is longer than maxLength, ${String(maxLength)} code points`;
 }

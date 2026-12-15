@@ -1,4 +1,5 @@
 import {
+  explaining,
   PeriodConstraintError,
   spanSyntaxError,
   type PeriodConstraint,
@@ -119,7 +120,7 @@ const PERIOD: Kind<Period> = {
  *
  * The text is a string, or the octets of one as a `Uint8Array`, ASCII or UTF-8, read where they
  * are: an octet past ASCII is refused where it stands, and a refusal's index counts octets.
- * It is of at most 64 UTF-8 bytes, and {@link periodParser} makes a parser of another limit.
+ * It is of at most 64 code points, and {@link periodParser} makes a parser of another limit.
  *
  * @returns the period the text names, frozen
  * @throws PeriodConstraintError if the text is longer, for `MAX_LENGTH`
@@ -256,9 +257,9 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
         throw new PeriodConstraintError(length, undefined, lengthRefusal(length, text, lengths));
       }
       const read = requireText(text);
-      const period = scanPeriod(read, true);
+      const period = scanPeriod(read, explaining(text));
       if ('reason' in period) {
-        throw spanSyntaxError(period, read);
+        throw spanSyntaxError(period, text);
       }
       const broken = judge(period);
       if (broken !== undefined) {
@@ -279,7 +280,7 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
       if (length !== undefined) {
         return Object.freeze({ constraint: length });
       }
-      const period = scanPeriod(requireText(text), true);
+      const period = scanPeriod(requireText(text), explaining(text));
       if ('reason' in period) {
         return period;
       }

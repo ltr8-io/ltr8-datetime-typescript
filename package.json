@@ -9,7 +9,7 @@
     "email": "oobles@users.noreply.github.com",
     "url": "https://litterat.io/"
   },
-  "description": "The dates and times of RFC 3339, and the durations and periods of its Appendix A. Zero dependencies.",
+  "description": "The dates and times of RFC 3339, and the durations and periods of its Appendix A. Its one dependency is @ltr8/unicode-units.",
   "keywords": [
     "datetime",
     "rfc3339",
@@ -75,5 +75,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.68.0",
     "vitest": "4.1.11"
+  },
+  "dependencies": {
+    "@ltr8/unicode-units": "^1.0.0"
   }
 }

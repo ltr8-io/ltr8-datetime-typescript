@@ -21,7 +21,7 @@ import {
 import { duration, NOT_A_TEXT, NOT_STRINGS, period } from './values.js';
 
 /**
- * A span's text is judged by its length before it is read, in UTF-8 bytes, by the plain reads at
+ * A span's text is judged by its length before it is read, in code points, by the plain reads at
  * the default and by a parser at the lengths it was made with.
  */
 
@@ -149,38 +149,78 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
     expect(between.refusal('xxxx')).toMatchObject({ reason: 'DESIGNATOR' });
   });
 
-  it('is of UTF-8 bytes, a lone surrogate counting three, and of octets their number', () => {
-    for (const [text, bytes] of [
+  it('is of code points, a lone surrogate counting one', () => {
+    for (const [text, points] of [
       ['\u007f', 1],
-      ['\u0080', 2],
-      ['߿', 2],
-      ['ࠀ', 3],
-      ['￿', 3],
-      ['\u{10000}', 4],
-      ['\u{10ffff}', 4],
-      ['\ud800', 3],
-      ['\udfff', 3],
-      ['\udc00\ud800', 6],
-      // Of the limit itself, below, before its last character.
-      ['\u0080a', 3],
+      ['\u0080', 1],
+      ['\u07ff', 1],
+      ['\u0800', 1],
+      ['\uffff', 1],
+      ['\u{10000}', 1],
+      ['\u{10ffff}', 1],
+      ['\ud800', 1],
+      ['\udfff', 1],
+      ['\udc00\ud800', 2],
+      ['\ud800\udc00\ud800', 2],
+      ['\u0080a', 2],
+      ['a\u{10000}', 2],
     ] as const) {
-      expect(parser({ minLength: bytes, maxLength: bytes }).refusal(text)).toHaveProperty('reason');
-      if (bytes > 1) {
-        expectRefused(format, parser({ maxLength: bytes - 1 }), text, 'MAX_LENGTH');
+      expect(parser({ minLength: points, maxLength: points }).refusal(text)).toHaveProperty(
+        'reason',
+      );
+      if (points > 1) {
+        expectRefused(format, parser({ maxLength: points - 1 }), text, 'MAX_LENGTH');
       }
-      expectRefused(format, parser({ minLength: bytes + 1 }), text, 'MIN_LENGTH');
+      expectRefused(format, parser({ minLength: points + 1 }), text, 'MIN_LENGTH');
     }
-    const euro = octets('€');
-    expect(parser({ minLength: 3, maxLength: 3 }).refusal(euro)).toHaveProperty('reason');
-    expectRefused(format, parser({ maxLength: 2 }), euro, 'MAX_LENGTH');
+  });
+
+  it('is of the code points of octets, each maximal subpart that is not UTF-8 counting one', () => {
+    for (const [given, points] of [
+      [[0xe2, 0x82, 0xac], 1],
+      [[0xf0, 0x9f, 0x98, 0x80], 1],
+      [[0xf0, 0x9f, 0x98], 1],
+      [[0xed, 0xa0, 0x80], 3],
+      [[0xc0, 0x80], 2],
+      [[0xff], 1],
+      [[0x50, 0xe2, 0x82], 2],
+    ] as const) {
+      const text = Uint8Array.from(given);
+      expect(parser({ minLength: points, maxLength: points }).refusal(text)).toHaveProperty(
+        'reason',
+      );
+      if (points > 1) {
+        expectRefused(format, parser({ maxLength: points - 1 }), text, 'MAX_LENGTH');
+      }
+      expectRefused(format, parser({ minLength: points + 1 }), text, 'MIN_LENGTH');
+    }
+  });
+
+  it('admits a text within the limit in code points and past it in UTF-16 units and octets', () => {
+    for (const character of ['\u00e9', '\u20ac', '\u{1f600}']) {
+      const within = character.repeat(64);
+      const past = character.repeat(65);
+      for (const reads of [plain, parser()]) {
+        expect(reads.refusal(within)).toHaveProperty('reason');
+        expect(reads.refusal(octets(within))).toHaveProperty('reason');
+        expectRefused(format, reads, past, 'MAX_LENGTH');
+        expectRefused(format, reads, octets(past), 'MAX_LENGTH');
+      }
+    }
+    const lone = '\ud800'.repeat(64);
+    expect(plain.refusal(lone)).toHaveProperty('reason');
+    expectRefused(format, plain, `${lone}\ud800`, 'MAX_LENGTH');
+    const broken = new Uint8Array(64 * 3).fill(0x80);
+    expectRefused(format, plain, broken, 'MAX_LENGTH');
+    expect(plain.refusal(broken.subarray(0, 64))).toHaveProperty('reason');
   });
 
   it('is stated by the message, with no more of the text than any refusal quotes', () => {
     expect(thrownBy(() => plain.parse('x'.repeat(65)))).toMatchObject({
-      message: `"${'x'.repeat(40)}..." is longer than maxLength, 64 UTF-8 bytes`,
+      message: `"${'x'.repeat(40)}..." is longer than maxLength, 64 code points`,
     });
     expect(thrownBy(() => parser({ minLength: 5 }).parse(octets('P1M')))).toMatchObject({
-      message: '"P1M" is shorter than minLength, 5 UTF-8 bytes',
+      message: '"P1M" is shorter than minLength, 5 code points',
     });
   });
 
@@ -266,12 +306,12 @@ describe('README.md', () => {
   it('states the limits the library holds', () => {
     const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
     const rows = [
-      ...readme.matchAll(/^\| A (duration|period) +\| (\d+) +\| (\d+) +\| UTF-8 bytes/gmu),
+      ...readme.matchAll(/^\| A (duration|period) +\| (\d+) +\| (\d+) +\| code points/gmu),
     ].map((row) => row.slice(1));
     expect(rows).toEqual([
       ['duration', '64', '512'],
       ['period', '64', '512'],
     ]);
-    expect(readme).toContain('is longer than maxLength, 64 UTF-8 bytes');
+    expect(readme).toContain('is longer than maxLength, 64 code points');
   });
 });

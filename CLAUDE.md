@@ -3,8 +3,9 @@
 A TypeScript library for the dates and times of RFC 3339, and for the durations and periods cut
 from its Appendix A as XML Schema 1.1 Part 2 cuts ISO 8601's duration. Its runtime dependencies
 are of the ltr8 family alone: it may depend on another ltr8 library, and on nothing outside the
-family. It has none, and `scripts/smoke.sh` checks that the packed archive installs nothing but
-itself; that check changes with the first family dependency.
+family. It has one, `@ltr8/unicode-units`, which counts a text in code points, names a code point
+and quotes a refused text, and `scripts/smoke.sh` checks that the packed archive installs nothing
+but itself and that.
 
 `README.md` is the account a consumer reads.
 
@@ -170,7 +171,7 @@ publisher fails its last step with E401.
 
 ## Conventions
 
-- A runtime dependency only of the ltr8 family, of which there is none yet. Node 24 or later and
+- A runtime dependency only of the ltr8 family, `@ltr8/unicode-units` alone. Node 24 or later and
   current browsers: no Node built-in and no DOM API in `src/`, which `tsconfig.json`'s empty
   `types` enforces.
 - Functions over plain data.
@@ -206,18 +207,20 @@ Each is easy to break silently; the test that holds it is named.
 - **A duration is nanoseconds within 2^63 - 1 and a period months within 32 bits**, zero is never
   negative, and no calendar turns one into the other (`span-reason.test.ts`).
 - **A span's text of a length the options refuse is refused before any of it is read**, as a
-  constraint and with no value. A length counts UTF-8 bytes, so that every port refuses the same
-  texts, and by default is at most 64. A date, a time and a date-time are as long as their form is
-  (`length.test.ts`, `utf8-length.test.ts`).
+  constraint and with no value. A length counts code points, a lone surrogate and each maximal
+  subpart of octets that is not UTF-8 counting one, so that every port refuses the same texts, and
+  by default is at most 64. A date, a time and a date-time are as long as their form is
+  (`length.test.ts`).
 - **A component is judged by its count of significant digits before a `bigint` is made of it**, so
   no text of a span meets the host's own limit (`span-reason.test.ts`, on a stand-in for a host that
   holds little).
 - **A value in range is read back from its text** (`text.test.ts`).
 - **Options no parser can be made with are every violation, in the order a parser judges them**, and
   the first is what the factory throws (`parser.test.ts`, `span-parser.test.ts`).
-- **What a message quotes of a refused text is safe to log**: at most 40 code points of a string and
-  40 octets of a `Uint8Array`, with controls, format characters, line separators and lone surrogates
-  escaped (`quoting.test.ts`, `refusal-message.test.ts`).
+- **What a message quotes of a refused text is ltr8-unicode-units' quotation**, safe to log: at
+  most 40 code points, of a string or of the text a `Uint8Array`'s UTF-8 encodes, escaped by its
+  frozen set, and nothing of the text beyond it (`quoting.test.ts`, `refusal-message.test.ts`,
+  `octets.test.ts`).
 - **Every case of the hub's suite runs and passes, skipping none** (`test/hub/datetime.test.ts`).
   The test asserts how many there are. A failing case is a defect of the library or of the case, and
   either is an issue at the hub: neither the reader nor the case is bent to pass.

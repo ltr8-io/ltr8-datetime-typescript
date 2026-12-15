@@ -331,7 +331,7 @@ describe('a component of more digits than the host holds as a bigint', () => {
   ] as const)('is refused as a shorter one is: %s, %#', (span, text, reason, index) => {
     holdNoLong();
     const scan = span === 'DURATION' ? scanDuration : scanPeriod;
-    expect(scan(text, true)).toMatchObject({ reason, index });
+    expect(scan(text, 'string')).toMatchObject({ reason, index });
     expect(scan(text, false)).toBeUndefined();
     expect(asked).toBe(0);
   });
@@ -340,10 +340,10 @@ describe('a component of more digits than the host holds as a bigint', () => {
     holdNoLong();
     const zeros = '0'.repeat(400_000);
     const longest = `P${zeros}DT${zeros}9223372036.854775807S`;
-    expect(scanDuration(`PT${zeros}1S`, true)).toEqual(parseDuration('PT1S'));
-    expect(scanDuration(longest, true)).toEqual(duration(LONGEST));
-    expect(scanDuration(`-P${zeros}W`, true)).toEqual(duration(0n));
-    expect(scanPeriod(`-P${zeros}Y${zeros}2147483648M`, true)).toEqual(period(-2147483648));
+    expect(scanDuration(`PT${zeros}1S`, 'string')).toEqual(parseDuration('PT1S'));
+    expect(scanDuration(longest, 'string')).toEqual(duration(LONGEST));
+    expect(scanDuration(`-P${zeros}W`, 'string')).toEqual(duration(0n));
+    expect(scanPeriod(`-P${zeros}Y${zeros}2147483648M`, 'string')).toEqual(period(-2147483648));
     expect(asked).toBe(0);
   });
 });

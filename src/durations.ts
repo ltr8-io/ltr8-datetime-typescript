@@ -1,4 +1,5 @@
 import {
+  explaining,
   DurationConstraintError,
   spanSyntaxError,
   type DurationConstraint,
@@ -132,7 +133,7 @@ const DURATION: Kind<Duration> = {
  *
  * The text is a string, or the octets of one as a `Uint8Array`, ASCII or UTF-8, read where they
  * are: an octet past ASCII is refused where it stands, and a refusal's index counts octets.
- * It is of at most 64 UTF-8 bytes, and {@link durationParser} makes a parser of another limit.
+ * It is of at most 64 code points, and {@link durationParser} makes a parser of another limit.
  *
  * @returns the duration the text names, frozen
  * @throws DurationConstraintError if the text is longer, for `MAX_LENGTH`
@@ -292,9 +293,9 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
         throw new DurationConstraintError(length, undefined, lengthRefusal(length, text, lengths));
       }
       const read = requireText(text);
-      const duration = scanDuration(read, true);
+      const duration = scanDuration(read, explaining(text));
       if ('reason' in duration) {
-        throw spanSyntaxError(duration, read);
+        throw spanSyntaxError(duration, text);
       }
       const broken = judge(duration);
       if (broken !== undefined) {
@@ -314,7 +315,7 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
       if (length !== undefined) {
         return Object.freeze({ constraint: length });
       }
-      const duration = scanDuration(requireText(text), true);
+      const duration = scanDuration(requireText(text), explaining(text));
       if ('reason' in duration) {
         return duration;
       }

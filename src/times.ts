@@ -1,5 +1,6 @@
 import { scanTime } from './dateTimeGrammar.js';
 import {
+  explaining,
   dateTimeSyntaxError,
   TimeConstraintError,
   type DateTimeSyntaxRefusal,
@@ -120,9 +121,9 @@ const TIME: Kind<OffsetTime> = {
  */
 export function parseTime(text: string | Uint8Array): OffsetTime {
   const read = requireText(text);
-  const time = scanTime(read, true);
+  const time = scanTime(read, explaining(text));
   if ('reason' in time) {
-    throw dateTimeSyntaxError(time, read);
+    throw dateTimeSyntaxError(time, text);
   }
   return time;
 }
@@ -152,7 +153,7 @@ export function isValidTime(text: string | Uint8Array): boolean {
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function timeRefusal(text: string | Uint8Array): DateTimeSyntaxRefusal | undefined {
-  const time = scanTime(requireText(text), true);
+  const time = scanTime(requireText(text), explaining(text));
   return 'reason' in time ? time : undefined;
 }
 
@@ -241,7 +242,7 @@ export function timeParser(options: TimeOptions = {}): TimeParser {
     tryParse,
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): TimeRefusal | undefined => {
-      const time = scanTime(requireText(text), true);
+      const time = scanTime(requireText(text), explaining(text));
       if ('reason' in time) {
         return time;
       }

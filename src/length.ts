@@ -1,19 +1,18 @@
+import { isLongerThanCodePoints, isShorterThanCodePoints, quote } from '@ltr8/unicode-units';
 import type { OptionViolation } from './options.js';
-import { quote } from './quoting.js';
-import { isLongerThan, isShorterThan } from './utf8-length.js';
 
 /** The lengths of a span's text a parser is given, each of which may be left out. */
 export interface LengthOptions {
   /**
-   * The least length of a text admitted, in UTF-8 bytes of the text as it is written: an integer of
+   * The least length of a text admitted, in code points of the text as it is written: an integer of
    * 0 or more and no more than {@link maxLength}. Unset, any.
    */
   readonly minLength?: number;
   /**
-   * The greatest length of a text admitted, in UTF-8 bytes of the text as it is written: an integer
+   * The greatest length of a text admitted, in code points of the text as it is written: an integer
    * of 1 to 512. Default 64. Both figures are the library's own and no standard's: a longer text is
-   * one led by zeros, every value read having a text of 27 or fewer. A lone surrogate, which has no
-   * UTF-8, counts three.
+   * one led by zeros, every value read having a text of 27 or fewer. A lone surrogate counts one,
+   * and so does each maximal subpart of a `Uint8Array` that is not UTF-8.
    */
   readonly maxLength?: number;
 }
@@ -87,16 +86,10 @@ export function brokenLength(
   text: string | Uint8Array,
   { minLength, maxLength }: Lengths,
 ): LengthConstraint | undefined {
-  // Octets are their own count.
-  if (
-    minLength !== undefined &&
-    (typeof text === 'string' ? isShorterThan(text, minLength) : text.length < minLength)
-  ) {
+  if (minLength !== undefined && isShorterThanCodePoints(text, minLength)) {
     return 'MIN_LENGTH';
   }
-  return (typeof text === 'string' ? isLongerThan(text, maxLength) : text.length > maxLength)
-    ? 'MAX_LENGTH'
-    : undefined;
+  return isLongerThanCodePoints(text, maxLength) ? 'MAX_LENGTH' : undefined;
 }
 
 /** The message of a text refused for its length, which quotes it. */
@@ -106,6 +99,6 @@ export function lengthRefusal(
   { minLength, maxLength }: Lengths,
 ): string {
   return constraint === 'MIN_LENGTH'
-    ? `${quote(text)} is shorter than minLength, ${String(minLength)} UTF-8 bytes`
-    : `${quote(text)} is longer than maxLength, ${String(maxLength)} UTF-8 bytes`;
+    ? `${quote(text)} is shorter than minLength, ${String(minLength)} code points`
+    : `${quote(text)} is longer than maxLength, ${String(maxLength)} code points`;
 }

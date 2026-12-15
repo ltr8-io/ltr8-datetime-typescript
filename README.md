@@ -81,11 +81,12 @@ number in it takes any count of leading zeros:
 
 | What is read | Default | At most | Counted in                               |
 | ------------ | ------- | ------- | ---------------------------------------- |
-| A duration   | 64      | 512     | UTF-8 bytes of the text as it is written |
-| A period     | 64      | 512     | UTF-8 bytes of the text as it is written |
+| A duration   | 64      | 512     | code points of the text as it is written |
+| A period     | 64      | 512     | code points of the text as it is written |
 
-The limits are this library's and no standard's. Every value read has a text of 27 bytes or fewer. A
-parser takes a longer text:
+The limits are this library's and no standard's. A code point counts one however many UTF-16 units
+or octets it takes, and so does a lone surrogate, and each maximal subpart of a `Uint8Array` that is
+not UTF-8. Every value read has a text of 27 code points or fewer. A parser takes a longer text:
 
 ```ts
 import { durationParser, durationRefusal } from '@ltr8/datetime';
@@ -100,7 +101,7 @@ A text longer than the greatest limit is for a reader of one's own.
 
 A text past the limit is refused before any of it is read, so it may be a span or not. It is refused
 for the constraint `MAX_LENGTH`: a `DurationConstraintError` or a `PeriodConstraintError` with no
-value, whose message says `is longer than maxLength, 64 UTF-8 bytes`. A refusal tells it from a
+value, whose message says `is longer than maxLength, 64 code points`. A refusal tells it from a
 malformed text: `'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as
 `MIN_LENGTH`. Only a text that is read is limited, and never one that is written.
 
@@ -128,7 +129,8 @@ host's `RangeError` from every read of one. A span's are refused for their lengt
 ## Requirements
 
 - Node 24 or later, or a current browser. The library uses no Node built-in and no DOM API.
-- No dependencies.
+- One dependency, `@ltr8/unicode-units`, of the same family, which counts a text in code points
+  and quotes a refused one. Nothing outside the family.
 - ESM and CommonJS builds, with type declarations for each.
 
 ## Building

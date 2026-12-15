@@ -7,7 +7,12 @@
  * from fields already judged.
  */
 
-import { shown, type DateTimeSyntaxReason, type DateTimeSyntaxRefusal } from './errors.js';
+import {
+  shown,
+  type Explain,
+  type DateTimeSyntaxReason,
+  type DateTimeSyntaxRefusal,
+} from './errors.js';
 import { lengthOfMonth, type OffsetDateTime, type OffsetTime, type PlainDate } from './values.js';
 
 /** What a scan answers of a text it refuses: the refusal where it explains, and else nothing. */
@@ -37,9 +42,12 @@ const LOWER_T = 0x74;
 const UPPER_Z = 0x5a;
 const LOWER_Z = 0x7a;
 
-export function scanDate(text: string, explain: true): PlainDate | DateTimeSyntaxRefusal;
+export function scanDate(
+  text: string,
+  explain: 'string' | 'octets',
+): PlainDate | DateTimeSyntaxRefusal;
 export function scanDate(text: string, explain: false): PlainDate | undefined;
-export function scanDate(text: string, explain: boolean): PlainDate | Refused {
+export function scanDate(text: string, explain: Explain): PlainDate | Refused {
   const end = form(text, 0, DATE, explain);
   if (typeof end !== 'number') {
     return end;
@@ -54,9 +62,12 @@ export function scanDate(text: string, explain: boolean): PlainDate | Refused {
   return Object.freeze(dateFields(text));
 }
 
-export function scanTime(text: string, explain: true): OffsetTime | DateTimeSyntaxRefusal;
+export function scanTime(
+  text: string,
+  explain: 'string' | 'octets',
+): OffsetTime | DateTimeSyntaxRefusal;
 export function scanTime(text: string, explain: false): OffsetTime | undefined;
-export function scanTime(text: string, explain: boolean): OffsetTime | Refused {
+export function scanTime(text: string, explain: Explain): OffsetTime | Refused {
   const offset = timeForm(text, 0, explain);
   if (typeof offset !== 'number') {
     return offset;
@@ -71,9 +82,12 @@ export function scanTime(text: string, explain: boolean): OffsetTime | Refused {
   return Object.freeze(timeFields(text, 0, offset));
 }
 
-export function scanDateTime(text: string, explain: true): OffsetDateTime | DateTimeSyntaxRefusal;
+export function scanDateTime(
+  text: string,
+  explain: 'string' | 'octets',
+): OffsetDateTime | DateTimeSyntaxRefusal;
 export function scanDateTime(text: string, explain: false): OffsetDateTime | undefined;
-export function scanDateTime(text: string, explain: boolean): OffsetDateTime | Refused {
+export function scanDateTime(text: string, explain: Explain): OffsetDateTime | Refused {
   const separator = form(text, 0, DATE, explain);
   if (typeof separator !== 'number') {
     return separator;
@@ -105,7 +119,7 @@ export function scanDateTime(text: string, explain: boolean): OffsetDateTime | R
 }
 
 /** The index after `shape` matched at `at`, or what is answered of a text it does not match. */
-function form(text: string, at: number, shape: string, explain: boolean): number | Refused {
+function form(text: string, at: number, shape: string, explain: Explain): number | Refused {
   for (let k = 0; k < shape.length; k++) {
     const i = at + k;
     const f = shape.charAt(k);
@@ -125,7 +139,7 @@ function form(text: string, at: number, shape: string, explain: boolean): number
  * The index of the offset of the time at `at`, which runs to the end of the text, or what is
  * answered of a text that holds no such time.
  */
-function timeForm(text: string, at: number, explain: boolean): number | Refused {
+function timeForm(text: string, at: number, explain: Explain): number | Refused {
   const to = text.length;
   const seconds = form(text, at, TIME, explain);
   if (typeof seconds !== 'number') {
@@ -286,18 +300,19 @@ function isDigit(c: number): boolean {
 }
 
 function refusedAt(
-  explain: boolean,
+  explain: Explain,
   reason: DateTimeSyntaxReason,
   index: number,
   expected: string,
   text: string,
 ): Refused {
   return explain
-    ? Object.freeze({ reason, index, detail: detail(reason, index, expected, text) })
+    ? Object.freeze({ reason, index, detail: detail(explain, reason, index, expected, text) })
     : undefined;
 }
 
 function detail(
+  explain: Explain,
   reason: DateTimeSyntaxReason,
   index: number,
   expected: string,
@@ -308,11 +323,11 @@ function detail(
     case 'DIGIT':
     case 'SEPARATOR':
     case 'OFFSET':
-      return `has ${shown(text, index)} at index ${at}, where ${expected} belongs`;
+      return `has ${shown(text, index, explain)} at index ${at}, where ${expected} belongs`;
     case 'END':
       return `ends at index ${at}, where ${expected} belongs`;
     case 'TRAILING':
-      return `has ${shown(text, index)} at index ${at}, after its form is complete`;
+      return `has ${shown(text, index, explain)} at index ${at}, after its form is complete`;
     case 'FRACTION_LENGTH':
       return (
         `has ${String(digitsFrom(text, index - NANO_DIGITS))} fractional-second digits, ` +

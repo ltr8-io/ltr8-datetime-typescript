@@ -116,6 +116,9 @@ is second `60`, a leap second, which RFC 3339 admits and no value here holds.
 | `DateConstraintError` and one for each other format, a `RangeError` | an option refuses the value, or the length of a span's text | `constraint`, and the value if it was read |
 | `DateTimeTextError`, `SpanTextError`, each a `RangeError`           | a value made by the caller has no text, as year 10000       | `reason`                                   |
 
+A minor version may add a reason or a constraint; a caller that matches every reason or every
+constraint keeps a default case.
+
 An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its
 like answer the same as frozen data and make no error, and `tryParse` and `isValid` throw nothing,
 with one exception. The octets of a date, a time or a date-time are read through a string, so a

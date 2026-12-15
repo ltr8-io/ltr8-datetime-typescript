@@ -30,6 +30,8 @@ import type { Duration, OffsetDateTime, OffsetTime, Period, PlainDate } from './
  *   index is its first digit.
  * - `OFFSET_HOUR`: an offset's hour above `23`. The index is its first digit.
  * - `OFFSET_MINUTE`: an offset's minute above `59`. The index is its first digit.
+ *
+ * A minor version may add a reason; a caller that matches every reason keeps a default case.
  */
 export type DateTimeSyntaxReason =
   | 'DIGIT'
@@ -96,6 +98,9 @@ export type SpanSyntaxReason =
  * The option of a date parser that refused a date, in the order a parser judges them: `MIN`, the
  * date is before `min`; `EXCLUSIVE_MIN`, it is not after `exclusiveMin`; `MAX`, it is after
  * `max`; `EXCLUSIVE_MAX`, it is not before `exclusiveMax`.
+ *
+ * A minor version may add a constraint;
+ * a caller that matches every constraint keeps a default case.
  */
 export type DateConstraint = 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX';
 
@@ -144,6 +149,8 @@ export type PeriodConstraint =
  * - `YEAR`: a year that is an integer outside 0 to 9999, the form's four digits.
  *
  * A time holds nothing its form does not write: its offset is whole minutes, as RFC 3339's is.
+ *
+ * A minor version may add a reason; a caller that matches every reason keeps a default case.
  */
 export type DateTimeTextReason = 'YEAR';
 

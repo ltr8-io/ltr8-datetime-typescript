@@ -3,9 +3,8 @@
 A TypeScript library for the dates and times of RFC 3339, and for the durations and periods cut
 from its Appendix A as XML Schema 1.1 Part 2 cuts ISO 8601's duration. Its runtime dependencies
 are of the ltr8 family alone: it may depend on another ltr8 library, and on nothing outside the
-family. It has one, `@ltr8/unicode-units`, which counts a text in code points, names a code point
-and quotes a refused text, and `scripts/smoke.sh` checks that the packed archive installs nothing
-but itself and that.
+family. It has one, `@ltr8/unicode-units`, which counts a text in code points, and
+`scripts/smoke.sh` checks that the packed archive installs nothing but itself and that.
 
 `README.md` is the account a consumer reads.
 
@@ -217,10 +216,11 @@ Each is easy to break silently; the test that holds it is named.
 - **A value in range is read back from its text** (`text.test.ts`).
 - **Options no parser can be made with are every violation, in the order a parser judges them**, and
   the first is what the factory throws (`parser.test.ts`, `span-parser.test.ts`).
-- **What a message quotes of a refused text is ltr8-unicode-units' quotation**, safe to log: at
-  most 40 code points, of a string or of the text a `Uint8Array`'s UTF-8 encodes, escaped by its
-  frozen set, and nothing of the text beyond it (`quoting.test.ts`, `refusal-message.test.ts`,
-  `octets.test.ts`).
+- **A refusal holds nothing of the input**, and is safe to log: no message, field or cause of a
+  syntax, constraint or writer's refusal, thrown or answered as data, holds a character or an
+  octet of the text, a field read from it, or the value it names or a writer was given, and none
+  has a cause. A message states the reason and the index, or the option and its value, or a
+  length's limit (`no-input.test.ts`, `refusal-message.test.ts`, `octets.test.ts`).
 - **Every case of the hub's suite runs and passes, skipping none** (`test/hub/datetime.test.ts`).
   The test asserts how many there are. A failing case is a defect of the library or of the case, and
   either is an issue at the hub: neither the reader nor the case is bent to pass.

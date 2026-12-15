@@ -110,32 +110,25 @@ describe('a text given as its octets', () => {
     expect(isValidPeriod(Uint8Array.of(...octets('P1M'), 0xff))).toBe(false);
   });
 
-  it('is quoted in a message as the text its UTF-8 encodes, which a log holds as written', () => {
+  it('is refused in a message that names no octet of it, which a log holds as written', () => {
     const { message } = refusal(() => parseDate(Uint8Array.of(...octets('2026-01-01'), 0xff)));
-    expect(message).toBe(
-      '"2026-01-01\ufffd" has the octet FF at index 10, after its form is complete',
-    );
+    expect(message).toBe('the text continues at index 10, after its form is complete');
     expect(isLogSafe(message)).toBe(true);
   });
 
-  it("is named in a detail as the octet it is, and a string's character as its code point", () => {
+  it("is named in a detail by its index alone, as a string's character is", () => {
     const date = octets('2026-01-01');
-    expect(dateRefusal(Uint8Array.of(...date, 0xff))?.detail).toBe(
-      'has the octet FF at index 10, after its form is complete',
-    );
-    expect(dateRefusal(Uint8Array.of(...date, 0xc3, 0xbf))?.detail).toBe(
-      'has the octet C3 at index 10, after its form is complete',
-    );
-    expect(dateRefusal('2026-01-01\u00ff')?.detail).toBe(
-      'has U+00FF at index 10, after its form is complete',
-    );
+    for (const text of [
+      Uint8Array.of(...date, 0xff),
+      Uint8Array.of(...date, 0xc3, 0xbf),
+      Uint8Array.of(...date, 0x07),
+      '2026-01-01\u00ff',
+    ]) {
+      expect(dateRefusal(text)?.detail).toBe('continues at index 10, after its form is complete');
+    }
     const span = durationRefusal(Uint8Array.of(...octets('P1'), 0x80, 0x44));
     expect(span !== undefined && 'detail' in span ? span.detail : undefined).toBe(
-      "has the octet 80 at index 2, where 'W' or 'D' belongs",
-    );
-    // An octet of ASCII is the character it encodes.
-    expect(dateRefusal(Uint8Array.of(...date, 0x07))?.detail).toBe(
-      'has U+0007 at index 10, after its form is complete',
+      "has a character other than 'W' or 'D' at index 2",
     );
   });
 

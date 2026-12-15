@@ -48,7 +48,6 @@ function refusedDuration(
   const refused = thrown as DurationConstraintError;
   expect(refused.name).toBe('DurationConstraintError');
   expect(refused.constraint).toBe(constraint);
-  expect(refused.duration).toEqual(parseDuration(text));
   expect(parser.violation(parseDuration(text))).toBe(constraint);
   expect(parser.isValid(text)).toBe(false);
   expect(parser.tryParse(text)).toBeUndefined();
@@ -66,7 +65,6 @@ function refusedPeriod(parser: PeriodParser, text: string, constraint: PeriodCon
   const refused = thrown as PeriodConstraintError;
   expect(refused.name).toBe('PeriodConstraintError');
   expect(refused.constraint).toBe(constraint);
-  expect(refused.period).toEqual(parsePeriod(text));
   expect(parser.violation(parsePeriod(text))).toBe(constraint);
   expect(parser.isValid(text)).toBe(false);
   expect(parser.tryParse(text)).toBeUndefined();
@@ -223,21 +221,21 @@ describe('a text a span parser with options reads', () => {
     }
   });
 
-  it('is refused with a message naming the value, the option and its limit', () => {
+  it('is refused with a message naming the option and its limit, and not the value', () => {
     expect(messageOf(() => durationParser({ multipleOf: QUARTER }).parse('PT20M'))).toBe(
-      'PT20M is not a multiple of multipleOf PT15M',
+      'the duration is not a multiple of multipleOf PT15M',
     );
     expect(messageOf(() => durationParser({ fractionDigits: 2 }).parse('PT0.125S'))).toBe(
-      'PT0.125S is not a whole number of 10^-2 seconds, as fractionDigits 2 requires',
+      'the duration is not a whole number of 10^-2 seconds, as fractionDigits 2 requires',
     );
     expect(messageOf(() => durationParser({ exclusiveMax: HOUR }).parse('PT60M'))).toBe(
-      'PT1H is not before exclusiveMax PT1H',
+      'the duration is not before exclusiveMax PT1H',
     );
     expect(messageOf(() => periodParser({ min: period(12) }).parse('P11M'))).toBe(
-      'P11M is before min P1Y',
+      'the period is before min P1Y',
     );
     expect(messageOf(() => periodParser({ multipleOf: period(3) }).parse('P4M'))).toBe(
-      'P4M is not a multiple of multipleOf P3M',
+      'the period is not a multiple of multipleOf P3M',
     );
   });
 });

@@ -1,5 +1,4 @@
 import {
-  explaining,
   PeriodConstraintError,
   spanSyntaxError,
   type PeriodConstraint,
@@ -79,7 +78,7 @@ export interface PeriodParser {
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a period: where the text is no period, the reason, index and detail a
    * `SpanSyntaxError` states, and where an option refuses it, the constraint a
-   * `PeriodConstraintError` states and, but for a length, the period. The answer is frozen.
+   * `PeriodConstraintError` states. The answer is frozen, and holds nothing of the text.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
@@ -254,20 +253,19 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
       requireIsText(text);
       const length = brokenLength(text, lengths);
       if (length !== undefined) {
-        throw new PeriodConstraintError(length, undefined, lengthRefusal(length, text, lengths));
+        throw new PeriodConstraintError(length, lengthRefusal(length, lengths));
       }
       const read = requireText(text);
-      const period = scanPeriod(read, explaining(text));
+      const period = scanPeriod(read, true);
       if ('reason' in period) {
-        throw spanSyntaxError(period, text);
+        throw spanSyntaxError(period);
       }
       const broken = judge(period);
       if (broken !== undefined) {
         const limit = broken === 'MULTIPLE_OF' ? multipleOf : limitOf(bounds, broken);
         throw new PeriodConstraintError(
           broken,
-          period,
-          refusal(broken, writePeriod(period), limit === undefined ? '' : writePeriod(limit)),
+          refusal('period', broken, limit === undefined ? '' : writePeriod(limit)),
         );
       }
       return period;
@@ -280,12 +278,12 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
       if (length !== undefined) {
         return Object.freeze({ constraint: length });
       }
-      const period = scanPeriod(requireText(text), explaining(text));
+      const period = scanPeriod(requireText(text), true);
       if ('reason' in period) {
         return period;
       }
       const broken = judge(period);
-      return broken === undefined ? undefined : Object.freeze({ constraint: broken, period });
+      return broken === undefined ? undefined : Object.freeze({ constraint: broken });
     },
     violation: (period: Period): PeriodConstraint | undefined => {
       required(period, 'period', periodFault);

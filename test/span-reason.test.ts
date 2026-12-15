@@ -160,55 +160,59 @@ describe('a text that is not a span of the form', () => {
   });
 
   it.each(REFUSALS)(
-    'as a %s, the message of %j quotes the text and leads with it',
+    'as a %s, the message of %j is the detail, of the text and not of any of it',
     (span, text) => {
       const thrown = refusal(span, text);
-      expect(thrown.message.endsWith(`" ${thrown.detail}`)).toBe(true);
-      expect(thrown.message.startsWith('"')).toBe(true);
-      expect(thrown.detail.startsWith('has ') || thrown.detail.startsWith('ends ')).toBe(true);
+      expect(thrown.message).toBe(`the text ${thrown.detail}`);
+      expect(
+        thrown.detail.startsWith('has ') ||
+          thrown.detail.startsWith('ends ') ||
+          thrown.detail.startsWith('continues '),
+      ).toBe(true);
+      expect(thrown.detail).toContain(`at index ${String(thrown.index)}`);
       expect(isLogSafe(thrown.message)).toBe(true);
     },
   );
 
-  it('names what is wrong in the detail', () => {
+  it('names what is wrong in the detail, and no character of the text', () => {
     expect(detail('DURATION', 'P1M')).toBe(
-      "has 'M' at index 2, a component a duration does not hold: a year and a month have no fixed number of seconds",
+      'has a component at index 2 a duration does not hold: a year and a month have no fixed number of seconds',
     );
     expect(detail('PERIOD', 'P3D')).toBe(
-      "has 'D' at index 2, a component a period does not hold: a week, a day and a time part are no number of months",
+      'has a component at index 2 a period does not hold: a week, a day and a time part are no number of months',
     );
     expect(detail('DURATION', 'PT1M1H')).toBe(
-      "has 'H' at index 5, out of order: a duration's designators are W or D, then T, then H, M and S, each at most once",
+      "has a designator at index 5 out of order: a duration's designators are W or D, then T, then H, M and S, each at most once",
     );
     expect(detail('PERIOD', 'P1Y1Y')).toBe(
-      "has 'Y' at index 4, out of order: a period's designators are Y, then M, each at most once",
+      "has a designator at index 4 out of order: a period's designators are Y, then M, each at most once",
     );
     expect(detail('DURATION', 'PT0.0000000000S')).toBe(
-      'has 10 fractional-second digits, more than the nine of a nanosecond',
+      'has a tenth fractional-second digit at index 13, finer than a nanosecond',
     );
     expect(detail('DURATION', 'PT1')).toBe("ends at index 3, where 'H', 'M', 'S' or '.' belongs");
     expect(detail('DURATION', 'PT1H5')).toBe("ends at index 5, where 'M', 'S' or '.' belongs");
     expect(detail('DURATION', 'PT1M5')).toBe("ends at index 5, where 'S' or '.' belongs");
     expect(detail('DURATION', 'P1')).toBe("ends at index 2, where 'W' or 'D' belongs");
-    expect(detail('DURATION', 'P1H')).toBe("has 'H' at index 2, where 'W' or 'D' belongs");
-    expect(detail('DURATION', 'P1D1H')).toBe("has '1' at index 3, where 'T' belongs");
-    expect(detail('DURATION', 'PX')).toBe("has 'X' at index 1, where a digit or 'T' belongs");
-    expect(detail('DURATION', 'PT1.5H')).toBe("has 'H' at index 5, where 'S' belongs");
-    expect(detail('DURATION', '+PT1S')).toBe("has '+' at index 0, where '-' or 'P' belongs");
-    expect(detail('DURATION', '--PT1S')).toBe("has '-' at index 1, where 'P' belongs");
-    expect(detail('DURATION', 'P1DTS')).toBe("has 'S' at index 4, where a digit belongs");
-    expect(detail('DURATION', 'P1W2D')).toBe("has '2' at index 3, after its form is complete");
+    expect(detail('DURATION', 'P1H')).toBe("has a character other than 'W' or 'D' at index 2");
+    expect(detail('DURATION', 'P1D1H')).toBe("has a character other than 'T' at index 3");
+    expect(detail('DURATION', 'PX')).toBe("has a character other than a digit or 'T' at index 1");
+    expect(detail('DURATION', 'PT1.5H')).toBe("has a character other than 'S' at index 5");
+    expect(detail('DURATION', '+PT1S')).toBe("has a character other than '-' or 'P' at index 0");
+    expect(detail('DURATION', '--PT1S')).toBe("has a character other than 'P' at index 1");
+    expect(detail('DURATION', 'P1DTS')).toBe('has a character other than a digit at index 4');
+    expect(detail('DURATION', 'P1W2D')).toBe('continues at index 3, after its form is complete');
     expect(detail('PERIOD', 'P1')).toBe("ends at index 2, where 'Y' or 'M' belongs");
     expect(detail('PERIOD', 'P1Y1')).toBe("ends at index 4, where 'M' belongs");
-    expect(detail('PERIOD', 'P')).toBe('has no component');
+    expect(detail('PERIOD', 'P')).toBe('ends at index 1 with no component');
     expect(detail('DURATION', 'P\uFF11D')).toBe(
-      "has U+FF11 at index 1, where a digit or 'T' belongs",
+      "has a character other than a digit or 'T' at index 1",
     );
     expect(refusal('PERIOD', 'P2147483648M').message).toBe(
-      '"P2147483648M" has a number of months outside -2147483648 to 2147483647',
+      'the text has a component at index 1 that takes the number of months outside -2147483648 to 2147483647',
     );
     expect(refusal('DURATION', 'P400000D').message).toBe(
-      '"P400000D" has a magnitude past 9223372036.854775807 seconds, 2^63 - 1 nanoseconds',
+      'the text has a component at index 1 that takes the magnitude past 9223372036.854775807 seconds, 2^63 - 1 nanoseconds',
     );
   });
 
@@ -331,7 +335,7 @@ describe('a component of more digits than the host holds as a bigint', () => {
   ] as const)('is refused as a shorter one is: %s, %#', (span, text, reason, index) => {
     holdNoLong();
     const scan = span === 'DURATION' ? scanDuration : scanPeriod;
-    expect(scan(text, 'string')).toMatchObject({ reason, index });
+    expect(scan(text, true)).toMatchObject({ reason, index });
     expect(scan(text, false)).toBeUndefined();
     expect(asked).toBe(0);
   });
@@ -340,10 +344,10 @@ describe('a component of more digits than the host holds as a bigint', () => {
     holdNoLong();
     const zeros = '0'.repeat(400_000);
     const longest = `P${zeros}DT${zeros}9223372036.854775807S`;
-    expect(scanDuration(`PT${zeros}1S`, 'string')).toEqual(parseDuration('PT1S'));
-    expect(scanDuration(longest, 'string')).toEqual(duration(LONGEST));
-    expect(scanDuration(`-P${zeros}W`, 'string')).toEqual(duration(0n));
-    expect(scanPeriod(`-P${zeros}Y${zeros}2147483648M`, 'string')).toEqual(period(-2147483648));
+    expect(scanDuration(`PT${zeros}1S`, true)).toEqual(parseDuration('PT1S'));
+    expect(scanDuration(longest, true)).toEqual(duration(LONGEST));
+    expect(scanDuration(`-P${zeros}W`, true)).toEqual(duration(0n));
+    expect(scanPeriod(`-P${zeros}Y${zeros}2147483648M`, true)).toEqual(period(-2147483648));
     expect(asked).toBe(0);
   });
 });

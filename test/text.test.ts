@@ -173,17 +173,16 @@ function unwritten(write: () => string): { type: unknown; reason: unknown; messa
 }
 
 describe('a value whose fields hold what the form does not write', () => {
-  it.each([
-    [date(-1, 12, 31), 'date.year is -1, not an integer from 0 to 9999'],
-    [date(10_000, 1, 1), 'date.year is 10000, not an integer from 0 to 9999'],
-    [date(-5, 13, 40), 'date.year is -5, not an integer from 0 to 9999'],
-  ])('refuses the date %j for its year', (value, message) => {
-    expect(unwritten(() => dateText(value))).toEqual({
-      type: DateTimeTextError,
-      reason: 'YEAR',
-      message,
-    });
-  });
+  it.each([date(-1, 12, 31), date(10_000, 1, 1), date(-5, 13, 40)])(
+    'refuses the date %j for its year, and says nothing of it',
+    (value) => {
+      expect(unwritten(() => dateText(value))).toEqual({
+        type: DateTimeTextError,
+        reason: 'YEAR',
+        message: 'the value has no RFC 3339 text: its year is outside 0000 to 9999',
+      });
+    },
+  );
 
   it.each([
     [time(12, 0, 0, 0, 0.5), 'time.offsetMinutes is 0.5, not an integer from -1439 to 1439'],
@@ -214,23 +213,24 @@ describe('a value whose fields hold what the form does not write', () => {
   });
 
   it.each([LONGEST + 1n, -LONGEST - 1n, 400_000n * NANOS_PER_DAY, -(2n ** 63n)])(
-    'refuses the duration of %d nanoseconds for its magnitude',
+    'refuses the duration of %d nanoseconds for its magnitude, and says nothing of it',
     (nanoseconds) => {
       expect(unwritten(() => durationText(duration(nanoseconds)))).toEqual({
         type: SpanTextError,
         reason: 'MAGNITUDE',
-        message: `duration.nanoseconds is ${nanoseconds.toString()}, of a magnitude past 2^63 - 1`,
+        message: 'the value has no text of the form: its magnitude is past 2^63 - 1 nanoseconds',
       });
     },
   );
 
   it.each([2_147_483_648, -2_147_483_649, 2 ** 53])(
-    'refuses the period of %d months for their range',
+    'refuses the period of %d months for their range, and says nothing of them',
     (months) => {
       expect(unwritten(() => periodText(period(months)))).toEqual({
         type: SpanTextError,
         reason: 'MONTHS_RANGE',
-        message: `period.months is ${String(months)}, not an integer from -2147483648 to 2147483647`,
+        message:
+          'the value has no text of the form: its months are outside -2147483648 to 2147483647',
       });
     },
   );

@@ -8,7 +8,7 @@
  * wherever it is in range, and a value is built only from a sum that is.
  */
 
-import { shown, type Explain, type SpanSyntaxReason, type SpanSyntaxRefusal } from './errors.js';
+import type { SpanSyntaxReason, SpanSyntaxRefusal } from './errors.js';
 import {
   FEWEST_MONTHS,
   LONGEST_NANOSECONDS,
@@ -47,12 +47,9 @@ const UPPER_Y = 0x59;
 /** What a scan answers of a text it refuses: the refusal where it explains, and else nothing. */
 type Refused = SpanSyntaxRefusal | undefined;
 
-export function scanDuration(
-  text: string,
-  explain: 'string' | 'octets',
-): Duration | SpanSyntaxRefusal;
+export function scanDuration(text: string, explain: true): Duration | SpanSyntaxRefusal;
 export function scanDuration(text: string, explain: false): Duration | undefined;
-export function scanDuration(text: string, explain: Explain): Duration | Refused {
+export function scanDuration(text: string, explain: boolean): Duration | Refused {
   const to = text.length;
   let i = 0;
   const negative = i < to && text.charCodeAt(i) === MINUS;
@@ -61,7 +58,7 @@ export function scanDuration(text: string, explain: Explain): Duration | Refused
   }
   if (i === to || text.charCodeAt(i) !== UPPER_P) {
     const reason = i === to ? 'END' : 'DESIGNATOR';
-    return refused(explain, true, reason, i, negative ? P : SIGN_OR_P, text);
+    return refused(explain, true, reason, i, negative ? P : SIGN_OR_P);
   }
   i++;
   let sum = 0n;
@@ -71,14 +68,14 @@ export function scanDuration(text: string, explain: Explain): Duration | Refused
     const start = i;
     i = digitsEnd(text, i);
     if (i === to) {
-      return refused(explain, true, 'END', i, "'W' or 'D'", text);
+      return refused(explain, true, 'END', i, "'W' or 'D'");
     }
     const d = text.charCodeAt(i);
     if (d === UPPER_Y || d === UPPER_M) {
-      return refused(explain, true, 'COMPONENT', i, '', text);
+      return refused(explain, true, 'COMPONENT', i);
     }
     if (d !== UPPER_W && d !== UPPER_D) {
-      return refused(explain, true, 'DESIGNATOR', i, "'W' or 'D'", text);
+      return refused(explain, true, 'DESIGNATOR', i, "'W' or 'D'");
     }
     sum = amount(text, start, i) * (d === UPPER_W ? NANOS_PER_WEEK : NANOS_PER_DAY);
     if (sum > LONGEST_NANOSECONDS) {
@@ -87,7 +84,7 @@ export function scanDuration(text: string, explain: Explain): Duration | Refused
     any = true;
     i++;
     if (d === UPPER_W && i < to) {
-      return refused(explain, true, 'TRAILING', i, '', text);
+      return refused(explain, true, 'TRAILING', i);
     }
   }
   let fraction = -1;
@@ -99,25 +96,24 @@ export function scanDuration(text: string, explain: Explain): Duration | Refused
         any ? 'DESIGNATOR' : 'DIGIT',
         i,
         any ? "'T'" : "a digit or 'T'",
-        text,
       );
     }
     i++;
     // RFC 3339's `dur-time` puts a component after every `T`. With none before it either, the
     // text is refused below for holding none at all.
     if (i === to && any) {
-      return refused(explain, true, 'END', i, DIGIT, text);
+      return refused(explain, true, 'END', i, DIGIT);
     }
     let passed = 0;
     while (i < to) {
       if (!isDigit(text.charCodeAt(i))) {
-        return refused(explain, true, 'DIGIT', i, DIGIT, text);
+        return refused(explain, true, 'DIGIT', i, DIGIT);
       }
       const start = i;
       i = digitsEnd(text, i);
       const expected = TIME_DESIGNATORS[passed] ?? '';
       if (i === to) {
-        return refused(explain, true, 'END', i, expected, text);
+        return refused(explain, true, 'END', i, expected);
       }
       let c = text.charCodeAt(i);
       let nano = 0n;
@@ -125,21 +121,21 @@ export function scanDuration(text: string, explain: Explain): Duration | Refused
       if (c === DOT) {
         fraction = ++i;
         if (i === to || !isDigit(text.charCodeAt(i))) {
-          return refused(explain, true, i === to ? 'END' : 'DIGIT', i, DIGIT, text);
+          return refused(explain, true, i === to ? 'END' : 'DIGIT', i, DIGIT);
         }
         i = digitsEnd(text, i);
         if (i === to || text.charCodeAt(i) !== UPPER_S) {
-          return refused(explain, true, i === to ? 'END' : 'DESIGNATOR', i, "'S'", text);
+          return refused(explain, true, i === to ? 'END' : 'DESIGNATOR', i, "'S'");
         }
         c = UPPER_S;
         nano = nanoOf(text, fraction, i);
       }
       const rank = c === UPPER_H ? 1 : c === UPPER_M ? 2 : c === UPPER_S ? 3 : 0;
       if (rank === 0) {
-        return refused(explain, true, 'DESIGNATOR', i, expected, text);
+        return refused(explain, true, 'DESIGNATOR', i, expected);
       }
       if (rank <= passed) {
-        return refused(explain, true, 'ORDER', i, '', text);
+        return refused(explain, true, 'ORDER', i);
       }
       const unit = rank === 1 ? NANOS_PER_HOUR : rank === 2 ? NANOS_PER_MINUTE : NANOS_PER_SECOND;
       sum += amount(text, start, end) * unit + nano;
@@ -154,24 +150,24 @@ export function scanDuration(text: string, explain: Explain): Duration | Refused
       }
     }
     if (i < to) {
-      return refused(explain, true, 'TRAILING', i, '', text);
+      return refused(explain, true, 'TRAILING', i);
     }
   }
   if (!any) {
-    return refused(explain, true, 'EMPTY', to, '', text);
+    return refused(explain, true, 'EMPTY', to);
   }
   if (fraction >= 0 && isDigit(text.charCodeAt(fraction + NANO_DIGITS))) {
-    return refused(explain, true, 'FRACTION_LENGTH', fraction + NANO_DIGITS, '', text);
+    return refused(explain, true, 'FRACTION_LENGTH', fraction + NANO_DIGITS);
   }
   if (pastAt >= 0) {
-    return refused(explain, true, 'MAGNITUDE', pastAt, '', text);
+    return refused(explain, true, 'MAGNITUDE', pastAt);
   }
   return Object.freeze({ nanoseconds: negative ? -sum : sum });
 }
 
-export function scanPeriod(text: string, explain: 'string' | 'octets'): Period | SpanSyntaxRefusal;
+export function scanPeriod(text: string, explain: true): Period | SpanSyntaxRefusal;
 export function scanPeriod(text: string, explain: false): Period | undefined;
-export function scanPeriod(text: string, explain: Explain): Period | Refused {
+export function scanPeriod(text: string, explain: boolean): Period | Refused {
   const to = text.length;
   let i = 0;
   const negative = i < to && text.charCodeAt(i) === MINUS;
@@ -180,7 +176,7 @@ export function scanPeriod(text: string, explain: Explain): Period | Refused {
   }
   if (i === to || text.charCodeAt(i) !== UPPER_P) {
     const reason = i === to ? 'END' : 'DESIGNATOR';
-    return refused(explain, false, reason, i, negative ? P : SIGN_OR_P, text);
+    return refused(explain, false, reason, i, negative ? P : SIGN_OR_P);
   }
   i++;
   // The range reaches one further below zero than above it.
@@ -191,25 +187,25 @@ export function scanPeriod(text: string, explain: Explain): Period | Refused {
   while (i < to) {
     let c = text.charCodeAt(i);
     if (c === UPPER_T) {
-      return refused(explain, false, 'COMPONENT', i, '', text);
+      return refused(explain, false, 'COMPONENT', i);
     }
     if (!isDigit(c)) {
-      return refused(explain, false, 'DIGIT', i, DIGIT, text);
+      return refused(explain, false, 'DIGIT', i, DIGIT);
     }
     const start = i;
     i = digitsEnd(text, i);
     const expected = passed === 0 ? "'Y' or 'M'" : "'M'";
     if (i === to) {
-      return refused(explain, false, 'END', i, expected, text);
+      return refused(explain, false, 'END', i, expected);
     }
     c = text.charCodeAt(i);
     const rank = c === UPPER_Y ? 1 : c === UPPER_M ? 2 : 0;
     if (rank === 0) {
       const reason = c === UPPER_W || c === UPPER_D ? 'COMPONENT' : 'DESIGNATOR';
-      return refused(explain, false, reason, i, expected, text);
+      return refused(explain, false, reason, i, expected);
     }
     if (rank <= passed) {
-      return refused(explain, false, 'ORDER', i, '', text);
+      return refused(explain, false, 'ORDER', i);
     }
     sum += amount(text, start, i) * (rank === 1 ? MONTHS_PER_YEAR : 1n);
     if (pastAt < 0 && sum > limit) {
@@ -222,13 +218,13 @@ export function scanPeriod(text: string, explain: Explain): Period | Refused {
     }
   }
   if (i < to) {
-    return refused(explain, false, 'TRAILING', i, '', text);
+    return refused(explain, false, 'TRAILING', i);
   }
   if (passed === 0) {
-    return refused(explain, false, 'EMPTY', to, '', text);
+    return refused(explain, false, 'EMPTY', to);
   }
   if (pastAt >= 0) {
-    return refused(explain, false, 'MONTHS_RANGE', pastAt, '', text);
+    return refused(explain, false, 'MONTHS_RANGE', pastAt);
   }
   // Zero months under a sign is zero, and not the negative zero a `number` has.
   return Object.freeze({ months: sum === 0n ? 0 : Number(negative ? -sum : sum) });
@@ -282,57 +278,57 @@ function isDigit(c: number): boolean {
 }
 
 function refused(
-  explain: Explain,
+  explain: boolean,
   duration: boolean,
   reason: SpanSyntaxReason,
   index: number,
-  expected: string,
-  text: string,
+  expected = '',
 ): Refused {
   return explain
-    ? Object.freeze({
-        reason,
-        index,
-        detail: detail(explain, duration, reason, index, expected, text),
-      })
+    ? Object.freeze({ reason, index, detail: detail(duration, reason, index, expected) })
     : undefined;
 }
 
+/**
+ * The predicate a refusal states, made of its reason, its index and what the form expects there
+ * alone: a refusal holds nothing of the text, so that it is safe to log.
+ */
 function detail(
-  explain: Explain,
   duration: boolean,
   reason: SpanSyntaxReason,
   index: number,
   expected: string,
-  text: string,
 ): string {
-  const at = `has ${shown(text, index, explain)} at index ${String(index)}`;
+  const at = String(index);
   switch (reason) {
     case 'DIGIT':
     case 'DESIGNATOR':
-      return `${at}, where ${expected} belongs`;
+      return `has a character other than ${expected} at index ${at}`;
     case 'END':
-      return `ends at index ${String(index)}, where ${expected} belongs`;
+      return `ends at index ${at}, where ${expected} belongs`;
     case 'TRAILING':
-      return `${at}, after its form is complete`;
+      return `continues at index ${at}, after its form is complete`;
     case 'COMPONENT':
       return duration
-        ? `${at}, a component a duration does not hold: a year and a month have no fixed number of seconds`
-        : `${at}, a component a period does not hold: a week, a day and a time part are no number of months`;
+        ? `has a component at index ${at} a duration does not hold: a year and a month have no fixed number of seconds`
+        : `has a component at index ${at} a period does not hold: a week, a day and a time part are no number of months`;
     case 'ORDER':
       return duration
-        ? `${at}, out of order: a duration's designators are W or D, then T, then H, M and S, each at most once`
-        : `${at}, out of order: a period's designators are Y, then M, each at most once`;
+        ? `has a designator at index ${at} out of order: a duration's designators are W or D, then T, then H, M and S, each at most once`
+        : `has a designator at index ${at} out of order: a period's designators are Y, then M, each at most once`;
     case 'EMPTY':
-      return 'has no component';
+      return `ends at index ${at} with no component`;
     case 'FRACTION_LENGTH':
-      return (
-        `has ${String(digitsEnd(text, index) - index + NANO_DIGITS)} fractional-second digits, ` +
-        'more than the nine of a nanosecond'
-      );
+      return `has a tenth fractional-second digit at index ${at}, finer than a nanosecond`;
     case 'MAGNITUDE':
-      return 'has a magnitude past 9223372036.854775807 seconds, 2^63 - 1 nanoseconds';
+      return (
+        `has a component at index ${at} that takes the magnitude past ` +
+        '9223372036.854775807 seconds, 2^63 - 1 nanoseconds'
+      );
     case 'MONTHS_RANGE':
-      return 'has a number of months outside -2147483648 to 2147483647';
+      return (
+        `has a component at index ${at} that takes the number of months outside ` +
+        '-2147483648 to 2147483647'
+      );
   }
 }

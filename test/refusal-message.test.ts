@@ -10,9 +10,8 @@ import {
 } from '../src/index.js';
 
 /**
- * A refusal's message can be logged whatever the text: it quotes at most the first 40 code
- * points, and shows each control, format and separator character, a lone surrogate, and the quote
- * and backslash, as its escape.
+ * A refusal's message can be logged whatever the text: it names the fault and its index, and
+ * holds nothing of the text, so that no text can break or forge a line of a log through it.
  */
 function messageOf(parse: (text: string) => unknown, text: string): string {
   try {
@@ -28,53 +27,41 @@ function messageOf(parse: (text: string) => unknown, text: string): string {
 
 describe('the message of a refusal', () => {
   const dates: readonly (readonly [string, string])[] = [
-    ['', '"" ends at index 0, where a digit belongs'],
-    ['2026-02-30', '"2026-02-30" has day 30, outside 01 to 28 in 2026-02'],
-    [
-      `2026-01-01${'0'.repeat(1000)}`,
-      '"2026-01-01000000000000000000000000000000..." has \'0\' at index 10, after its form is complete',
-    ],
-    ['x'.repeat(40), `"${'x'.repeat(40)}" has 'x' at index 0, where a digit belongs`],
-    ['x'.repeat(41), `"${'x'.repeat(40)}..." has 'x' at index 0, where a digit belongs`],
-    [
-      '2026\n[INFO] forged',
-      '"2026\\u000A[INFO] forged" has U+000A at index 4, where \'-\' belongs',
-    ],
-    ['\u202E2026', '"\\u202E2026" has U+202E at index 0, where a digit belongs'],
-    ['"\\', '"\\u0022\\u005C" has \'"\' at index 0, where a digit belongs'],
-    ['\u{1D7CF}', '"\u{1D7CF}" has U+1D7CF at index 0, where a digit belongs'],
-    ['\uD835', '"\\uD835" has U+D835 at index 0, where a digit belongs'],
-    ['\u007F', '"\\u007F" has U+007F at index 0, where a digit belongs'],
-    ['\u0000', '"\\u0000" has U+0000 at index 0, where a digit belongs'],
-    // The 40th code point is a pair, which the bound never cuts.
-    [
-      `${'x'.repeat(39)}\u{1D7CF}y`,
-      `"${'x'.repeat(39)}\u{1D7CF}..." has 'x' at index 0, where a digit belongs`,
-    ],
+    ['', 'the text ends at index 0, where a digit belongs'],
+    ['2026-02-30', 'the text has a day at index 8 that is 00 or past the last of its month'],
+    [`2026-01-01${'0'.repeat(1000)}`, 'the text continues at index 10, after its form is complete'],
+    ['x'.repeat(41), 'the text has a character other than a digit at index 0'],
+    ['2026\n[INFO] forged', "the text has a character other than '-' at index 4"],
+    ['‮2026', 'the text has a character other than a digit at index 0'],
+    ['"\\', 'the text has a character other than a digit at index 0'],
+    ['\u{1D7CF}', 'the text has a character other than a digit at index 0'],
+    ['\uD835', 'the text has a character other than a digit at index 0'],
+    ['\u007F', 'the text has a character other than a digit at index 0'],
+    ['\u0000', 'the text has a character other than a digit at index 0'],
   ];
 
-  it.each(dates)('for the date %j names the fault and quotes the text safely', (text, message) => {
+  it.each(dates)('for the date %j names the fault and nothing of the text', (text, message) => {
     expect(messageOf(parseDate, text)).toBe(message);
   });
 
   it('is as safe for a time, a date-time, a duration and a period', () => {
     expect(messageOf(parseTime, '12:00:00\r\nZ')).toBe(
-      "\"12:00:00\\u000D\\u000AZ\" has U+000D at index 8, where '.', 'Z', 'z', '+' or '-' belongs",
+      "the text has a character other than '.', 'Z', 'z', '+' or '-' at index 8",
     );
-    expect(messageOf(parseDateTime, '2026-01-01\u20282026')).toBe(
-      "\"2026-01-01\\u20282026\" has U+2028 at index 10, where 'T' or 't' belongs",
+    expect(messageOf(parseDateTime, '2026-01-01 2026')).toBe(
+      "the text has a character other than 'T' or 't' at index 10",
     );
     expect(messageOf(parseDuration, 'PT1S\u001B[31m')).toBe(
-      '"PT1S\\u001B[31m" has U+001B at index 4, after its form is complete',
+      'the text continues at index 4, after its form is complete',
     );
     expect(messageOf(parseDuration, `P${'9'.repeat(60)}D`)).toBe(
-      `"P${'9'.repeat(39)}..." has a magnitude past 9223372036.854775807 seconds, 2^63 - 1 nanoseconds`,
+      'the text has a component at index 1 that takes the magnitude past 9223372036.854775807 seconds, 2^63 - 1 nanoseconds',
     );
     expect(messageOf(parsePeriod, 'P1Y"\\')).toBe(
-      '"P1Y\\u0022\\u005C" has \'"\' at index 3, where a digit belongs',
+      'the text has a character other than a digit at index 3',
     );
-    expect(messageOf(parsePeriod, 'P\uFEFF1Y')).toBe(
-      '"P\\uFEFF1Y" has U+FEFF at index 1, where a digit belongs',
+    expect(messageOf(parsePeriod, 'P﻿1Y')).toBe(
+      'the text has a character other than a digit at index 1',
     );
   });
 });

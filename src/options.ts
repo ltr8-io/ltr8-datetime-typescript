@@ -273,21 +273,24 @@ export function limitOf<T>(bounds: Bounds<T>, bound: Bound): T | undefined {
   }
 }
 
-/** The message of a constraint error: the value, the option it broke and the option's limit. */
-export function refusal(constraint: string, value: string, limit: string): string {
+/**
+ * The message of a constraint error: the option broken and its value, the parser's own, and
+ * nothing of the value refused, which is named only by what it is, `subject`.
+ */
+export function refusal(subject: string, constraint: string, limit: string): string {
   switch (constraint) {
     case 'FRACTION_DIGITS':
-      return `${value} is not a whole number of 10^-${limit} seconds, as fractionDigits ${limit} requires`;
+      return `the ${subject} is not a whole number of 10^-${limit} seconds, as fractionDigits ${limit} requires`;
     case 'MIN':
-      return `${value} is before min ${limit}`;
+      return `the ${subject} is before min ${limit}`;
     case 'EXCLUSIVE_MIN':
-      return `${value} is not after exclusiveMin ${limit}`;
+      return `the ${subject} is not after exclusiveMin ${limit}`;
     case 'MAX':
-      return `${value} is after max ${limit}`;
+      return `the ${subject} is after max ${limit}`;
     case 'EXCLUSIVE_MAX':
-      return `${value} is not before exclusiveMax ${limit}`;
+      return `the ${subject} is not before exclusiveMax ${limit}`;
     default:
-      return `${value} is not a multiple of multipleOf ${limit}`;
+      return `the ${subject} is not a multiple of multipleOf ${limit}`;
   }
 }
 

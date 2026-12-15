@@ -44,7 +44,6 @@ function refusedDate(parser: DateParser, text: string, constraint: DateConstrain
   const refused = thrown as DateConstraintError;
   expect(refused.name).toBe('DateConstraintError');
   expect(refused.constraint).toBe(constraint);
-  expect(refused.date).toEqual(date(text));
   expect(parser.violation(date(text))).toBe(constraint);
   expect(parser.isValid(text)).toBe(false);
   expect(parser.tryParse(text)).toBeUndefined();
@@ -62,7 +61,6 @@ function refusedTime(parser: TimeParser, text: string, constraint: TimeConstrain
   const refused = thrown as TimeConstraintError;
   expect(refused.name).toBe('TimeConstraintError');
   expect(refused.constraint).toBe(constraint);
-  expect(refused.time).toEqual(time(text));
   expect(parser.violation(time(text))).toBe(constraint);
   expect(parser.isValid(text)).toBe(false);
   expect(parser.tryParse(text)).toBeUndefined();
@@ -84,7 +82,6 @@ function refusedDateTime(
   const refused = thrown as DateTimeConstraintError;
   expect(refused.name).toBe('DateTimeConstraintError');
   expect(refused.constraint).toBe(constraint);
-  expect(refused.dateTime).toEqual(dateTime(text));
   expect(parser.violation(dateTime(text))).toBe(constraint);
   expect(parser.isValid(text)).toBe(false);
   expect(parser.tryParse(text)).toBeUndefined();
@@ -347,18 +344,18 @@ describe('a text a parser with options reads', () => {
     }
   });
 
-  it('is refused with a message naming the value, the option and its limit', () => {
+  it('is refused with a message naming the option and its limit, and not the value', () => {
     expect(messageOf(() => dateParser({ min: date('2026-01-01') }).parse('2025-12-31'))).toBe(
-      '2025-12-31 is before min 2026-01-01',
+      'the date is before min 2026-01-01',
     );
     expect(messageOf(() => dateParser({ max: date('2026-01-01') }).parse('2026-12-31'))).toBe(
-      '2026-12-31 is after max 2026-01-01',
+      'the date is after max 2026-01-01',
     );
     expect(
       messageOf(() => dateParser({ exclusiveMin: date('2026-01-01') }).parse('2026-01-01')),
-    ).toBe('2026-01-01 is not after exclusiveMin 2026-01-01');
+    ).toBe('the date is not after exclusiveMin 2026-01-01');
     expect(messageOf(() => timeParser({ fractionDigits: 1 }).parse('12:00:00.510Z'))).toBe(
-      '12:00:00.51Z is not a whole number of 10^-1 seconds, as fractionDigits 1 requires',
+      'the time is not a whole number of 10^-1 seconds, as fractionDigits 1 requires',
     );
     expect(
       messageOf(() =>
@@ -366,7 +363,7 @@ describe('a text a parser with options reads', () => {
           '2026-01-01T00:00:00Z',
         ),
       ),
-    ).toBe('2026-01-01T00:00:00Z is not before exclusiveMax 2026-01-01T01:00:00+01:00');
+    ).toBe('the date-time is not before exclusiveMax 2026-01-01T01:00:00+01:00');
   });
 });
 

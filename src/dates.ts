@@ -1,6 +1,5 @@
 import { scanDate } from './dateTimeGrammar.js';
 import {
-  explaining,
   DateConstraintError,
   dateTimeSyntaxError,
   type DateConstraint,
@@ -60,8 +59,8 @@ export interface DateParser {
   /**
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a date: where the text is no date, the reason, index and detail a
-   * `DateTimeSyntaxError` states, and where it is one and an option refuses it, the constraint and
-   * the date a `DateConstraintError` states. The answer is frozen.
+   * `DateTimeSyntaxError` states, and where it is one and an option refuses it, the constraint a
+   * `DateConstraintError` states. The answer is frozen, and holds nothing of the text.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
@@ -101,9 +100,9 @@ const DATE: Kind<PlainDate> = {
  */
 export function parseDate(text: string | Uint8Array): PlainDate {
   const read = requireText(text);
-  const date = scanDate(read, explaining(text));
+  const date = scanDate(read, true);
   if ('reason' in date) {
-    throw dateTimeSyntaxError(date, text);
+    throw dateTimeSyntaxError(date);
   }
   return date;
 }
@@ -133,7 +132,7 @@ export function isValidDate(text: string | Uint8Array): boolean {
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function dateRefusal(text: string | Uint8Array): DateTimeSyntaxRefusal | undefined {
-  const date = scanDate(requireText(text), explaining(text));
+  const date = scanDate(requireText(text), true);
   return 'reason' in date ? date : undefined;
 }
 
@@ -196,8 +195,7 @@ export function dateParser(options: DateOptions = {}): DateParser {
         const limit = limitOf(bounds, broken);
         throw new DateConstraintError(
           broken,
-          date,
-          refusal(broken, writeDate(date), limit === undefined ? '' : writeDate(limit)),
+          refusal('date', broken, limit === undefined ? '' : writeDate(limit)),
         );
       }
       return date;
@@ -205,12 +203,12 @@ export function dateParser(options: DateOptions = {}): DateParser {
     tryParse,
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): DateRefusal | undefined => {
-      const date = scanDate(requireText(text), explaining(text));
+      const date = scanDate(requireText(text), true);
       if ('reason' in date) {
         return date;
       }
       const broken = judge(date);
-      return broken === undefined ? undefined : Object.freeze({ constraint: broken, date });
+      return broken === undefined ? undefined : Object.freeze({ constraint: broken });
     },
     violation: (date: PlainDate): DateConstraint | undefined => {
       required(date, 'date', dateFault);

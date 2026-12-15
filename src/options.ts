@@ -12,6 +12,8 @@
  *   forms of one side are set, `min` with `exclusiveMin` or `max` with `exclusiveMax`, where a
  *   bound is one or the other; or the lower bound is after the upper; or the two are one value
  *   and either is exclusive.
+ *
+ * A minor version may add a reason; a caller that matches every reason keeps a default case.
  */
 export type OptionRule = 'OUT_OF_RANGE' | 'CONFLICT';
 

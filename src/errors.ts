@@ -517,12 +517,28 @@ export function spanSyntaxError(
 }
 
 /**
- * The character at `index` as a message shows it: itself in quotes where it is printable ASCII,
- * and otherwise its code point, or the lone surrogate it is.
+ * Whether a scan explains a refusal, and of what it was given: `'string'` or `'octets'` where it
+ * does, and `false` where only whether the text is read is asked.
  */
-export function shown(text: string, index: number): string {
+export type Explain = false | Explaining;
+
+/** What a scan that explains a refusal was given. */
+export type Explaining = 'string' | 'octets';
+
+/** How a scan of `text`, as the caller gave it, explains a refusal. */
+export function explaining(text: string | Uint8Array): Explaining {
+  return typeof text === 'string' ? 'string' : 'octets';
+}
+
+/**
+ * The character at `index` as a message shows it: itself in quotes where it is printable ASCII,
+ * and otherwise its code point, or the lone surrogate it is. Octets are scanned as the characters
+ * of their values, and one past ASCII is no code point, so it is named as the octet it is.
+ */
+export function shown(text: string, index: number, explain: Explain): string {
   const codePoint = text.codePointAt(index) ?? 0;
-  return codePoint > 0x20 && codePoint < 0x7f
-    ? `'${String.fromCodePoint(codePoint)}'`
+  if (codePoint > 0x20 && codePoint < 0x7f) return `'${String.fromCodePoint(codePoint)}'`;
+  return explain === 'octets' && codePoint >= 0x80
+    ? `the octet ${codePoint.toString(16).toUpperCase()}`
     : codePointName(codePoint);
 }

@@ -1,4 +1,5 @@
 import {
+  explaining,
   PeriodConstraintError,
   spanSyntaxError,
   type PeriodConstraint,
@@ -256,7 +257,7 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
         throw new PeriodConstraintError(length, undefined, lengthRefusal(length, text, lengths));
       }
       const read = requireText(text);
-      const period = scanPeriod(read, true);
+      const period = scanPeriod(read, explaining(text));
       if ('reason' in period) {
         throw spanSyntaxError(period, text);
       }
@@ -279,7 +280,7 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
       if (length !== undefined) {
         return Object.freeze({ constraint: length });
       }
-      const period = scanPeriod(requireText(text), true);
+      const period = scanPeriod(requireText(text), explaining(text));
       if ('reason' in period) {
         return period;
       }

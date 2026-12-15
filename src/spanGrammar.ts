@@ -8,7 +8,7 @@
  * wherever it is in range, and a value is built only from a sum that is.
  */
 
-import { shown, type SpanSyntaxReason, type SpanSyntaxRefusal } from './errors.js';
+import { shown, type Explain, type SpanSyntaxReason, type SpanSyntaxRefusal } from './errors.js';
 import {
   FEWEST_MONTHS,
   LONGEST_NANOSECONDS,
@@ -47,9 +47,12 @@ const UPPER_Y = 0x59;
 /** What a scan answers of a text it refuses: the refusal where it explains, and else nothing. */
 type Refused = SpanSyntaxRefusal | undefined;
 
-export function scanDuration(text: string, explain: true): Duration | SpanSyntaxRefusal;
+export function scanDuration(
+  text: string,
+  explain: 'string' | 'octets',
+): Duration | SpanSyntaxRefusal;
 export function scanDuration(text: string, explain: false): Duration | undefined;
-export function scanDuration(text: string, explain: boolean): Duration | Refused {
+export function scanDuration(text: string, explain: Explain): Duration | Refused {
   const to = text.length;
   let i = 0;
   const negative = i < to && text.charCodeAt(i) === MINUS;
@@ -166,9 +169,9 @@ export function scanDuration(text: string, explain: boolean): Duration | Refused
   return Object.freeze({ nanoseconds: negative ? -sum : sum });
 }
 
-export function scanPeriod(text: string, explain: true): Period | SpanSyntaxRefusal;
+export function scanPeriod(text: string, explain: 'string' | 'octets'): Period | SpanSyntaxRefusal;
 export function scanPeriod(text: string, explain: false): Period | undefined;
-export function scanPeriod(text: string, explain: boolean): Period | Refused {
+export function scanPeriod(text: string, explain: Explain): Period | Refused {
   const to = text.length;
   let i = 0;
   const negative = i < to && text.charCodeAt(i) === MINUS;
@@ -279,7 +282,7 @@ function isDigit(c: number): boolean {
 }
 
 function refused(
-  explain: boolean,
+  explain: Explain,
   duration: boolean,
   reason: SpanSyntaxReason,
   index: number,
@@ -287,18 +290,23 @@ function refused(
   text: string,
 ): Refused {
   return explain
-    ? Object.freeze({ reason, index, detail: detail(duration, reason, index, expected, text) })
+    ? Object.freeze({
+        reason,
+        index,
+        detail: detail(explain, duration, reason, index, expected, text),
+      })
     : undefined;
 }
 
 function detail(
+  explain: Explain,
   duration: boolean,
   reason: SpanSyntaxReason,
   index: number,
   expected: string,
   text: string,
 ): string {
-  const at = `has ${shown(text, index)} at index ${String(index)}`;
+  const at = `has ${shown(text, index, explain)} at index ${String(index)}`;
   switch (reason) {
     case 'DIGIT':
     case 'DESIGNATOR':

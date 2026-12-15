@@ -1,5 +1,6 @@
 import { scanDateTime } from './dateTimeGrammar.js';
 import {
+  explaining,
   DateTimeConstraintError,
   dateTimeSyntaxError,
   type DateTimeConstraint,
@@ -122,7 +123,7 @@ const DATE_TIME: Kind<OffsetDateTime> = {
  */
 export function parseDateTime(text: string | Uint8Array): OffsetDateTime {
   const read = requireText(text);
-  const dateTime = scanDateTime(read, true);
+  const dateTime = scanDateTime(read, explaining(text));
   if ('reason' in dateTime) {
     throw dateTimeSyntaxError(dateTime, text);
   }
@@ -154,7 +155,7 @@ export function isValidDateTime(text: string | Uint8Array): boolean {
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function dateTimeRefusal(text: string | Uint8Array): DateTimeSyntaxRefusal | undefined {
-  const dateTime = scanDateTime(requireText(text), true);
+  const dateTime = scanDateTime(requireText(text), explaining(text));
   return 'reason' in dateTime ? dateTime : undefined;
 }
 
@@ -245,7 +246,7 @@ export function dateTimeParser(options: DateTimeOptions = {}): DateTimeParser {
     tryParse,
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): DateTimeRefusal | undefined => {
-      const dateTime = scanDateTime(requireText(text), true);
+      const dateTime = scanDateTime(requireText(text), explaining(text));
       if ('reason' in dateTime) {
         return dateTime;
       }

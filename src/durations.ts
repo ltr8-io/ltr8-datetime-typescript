@@ -1,4 +1,5 @@
 import {
+  explaining,
   DurationConstraintError,
   spanSyntaxError,
   type DurationConstraint,
@@ -292,7 +293,7 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
         throw new DurationConstraintError(length, undefined, lengthRefusal(length, text, lengths));
       }
       const read = requireText(text);
-      const duration = scanDuration(read, true);
+      const duration = scanDuration(read, explaining(text));
       if ('reason' in duration) {
         throw spanSyntaxError(duration, text);
       }
@@ -314,7 +315,7 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
       if (length !== undefined) {
         return Object.freeze({ constraint: length });
       }
-      const duration = scanDuration(requireText(text), true);
+      const duration = scanDuration(requireText(text), explaining(text));
       if ('reason' in duration) {
         return duration;
       }

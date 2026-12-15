@@ -5,9 +5,7 @@ from its Appendix A as XML Schema 1.1 Part 2 cuts ISO 8601's duration. Its runti
 are of the ltr8 family alone: it may depend on another ltr8 library, and on nothing outside the
 family. It has one, `@ltr8/unicode-units`, which counts a text in code points, names a code point
 and quotes a refused text, and `scripts/smoke.sh` checks that the packed archive installs nothing
-but itself and that. Until the units library is published, `package.json` takes it by commit,
-`github:ltr8-io/ltr8-unicode-units-typescript#<sha>`, which a release replaces with the published
-version.
+but itself and that.
 
 `README.md` is the account a consumer reads.
 

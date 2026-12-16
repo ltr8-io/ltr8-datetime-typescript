@@ -1,11 +1,12 @@
 import {
   DurationConstraintError,
-  spanSyntaxError,
+  spanReadError,
   type DurationConstraint,
   type DurationRefusal,
 } from './errors.js';
 import {
   brokenLength,
+  lengthBound,
   lengthRefusal,
   lengthViolations,
   settledLengths,
@@ -18,7 +19,7 @@ import {
   brokenBound,
   fractionDigitsOutOfRange,
   fractionStep,
-  limitOf,
+  boundOf,
   isText,
   refusal,
   requireIsText,
@@ -73,6 +74,7 @@ export interface DurationParser {
    * @throws DurationConstraintError if the options refuse the text's length, whatever the text, or the
    *   text is a duration and they refuse it
    * @throws SpanSyntaxError if the text is of a length they admit and is not a duration
+   * @throws SpanLimitError if it is of a length they admit and passes a limit
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
   readonly parse: (text: string | Uint8Array) => Duration;
@@ -86,8 +88,10 @@ export interface DurationParser {
   /**
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a duration: where the text is no duration, the reason, index and detail a
-   * `SpanSyntaxError` states, and where an option refuses it, the constraint a
-   * `DurationConstraintError` states. The answer is frozen, and holds nothing of the text.
+   * `SpanSyntaxError` states; where it passes a limit, the limit, bound and index a
+   * `SpanLimitError` states; and where an option refuses it, the constraint a
+   * `DurationConstraintError` states, with the bound of a length. The answer is frozen, and holds
+   * nothing of the text.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
@@ -127,16 +131,18 @@ const DURATION: Kind<Duration> = {
  * A day is 24 hours and a week seven days, so the value is a count of nanoseconds and `PT90M`,
  * `PT1H30M` and `PT5400S` are one duration. A year or a month is refused, having no fixed
  * length: `parsePeriod` reads those. A duration whose magnitude is past 2^63 - 1 nanoseconds,
- * about 292 years, and a fraction of more than nine digits, are refused, each with a reason of
- * its own, and nothing is rounded.
+ * about 292 years, and a fraction of more than nine digits, are refused, each as a limit of its
+ * own, and nothing is rounded.
  *
  * The text is a string, or the octets of one as a `Uint8Array`, ASCII or UTF-8, read where they
  * are: an octet past ASCII is refused where it stands, and a refusal's index counts octets.
- * It is of at most 64 code points, and {@link durationParser} makes a parser of another limit.
+ * It is of at most 64 code points, and {@link durationParser} makes a parser of another bound.
  *
  * @returns the duration the text names, frozen
- * @throws DurationConstraintError if the text is longer, for `MAX_LENGTH`
- * @throws SpanSyntaxError if the text is not of the form, or is outside the range
+ * @throws DurationConstraintError if the text is longer, for `MAX_LENGTH`, with the bound 64
+ * @throws SpanSyntaxError if the text is not of the form
+ * @throws SpanLimitError if its fraction has more than nine digits, `FRACTION_LENGTH`, or its
+ *   magnitude is past 2^63 - 1 nanoseconds, `MAGNITUDE`
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function parseDuration(text: string | Uint8Array): Duration {
@@ -159,9 +165,9 @@ export function isValidDuration(text: string | Uint8Array): boolean {
 /**
  * Why and where `parseDuration` would refuse `text`, as data and without an error made, or
  * undefined where it would return a duration. The answer is frozen, and is what the error of
- * `parseDuration` states: the reason, index and detail of a `SpanSyntaxError`, the index counting the
- * UTF-16 units of a string and the octets of a `Uint8Array`, or the constraint of a
- * `DurationConstraintError`, `MAX_LENGTH`.
+ * `parseDuration` states: the reason, index and detail of a `SpanSyntaxError`, or the limit, bound and
+ * index of a `SpanLimitError`, the index counting the UTF-16 units of a string and the octets of a
+ * `Uint8Array`; or the constraint and bound of a `DurationConstraintError`, `MAX_LENGTH` and 64.
  *
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
@@ -270,12 +276,12 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
       ? 'MULTIPLE_OF'
       : undefined;
   };
-  const limitText = (broken: Exclude<DurationConstraint, LengthConstraint>): string => {
+  const figure = (broken: Exclude<DurationConstraint, LengthConstraint>): string => {
     if (broken === 'FRACTION_DIGITS') {
       return String(fractionDigits);
     }
-    const limit = broken === 'MULTIPLE_OF' ? multipleOf : limitOf(bounds, broken);
-    return limit === undefined ? '' : writeDuration(limit);
+    const value = broken === 'MULTIPLE_OF' ? multipleOf : boundOf(bounds, broken);
+    return value === undefined ? '' : writeDuration(value);
   };
   const tryParse = (text: string | Uint8Array): Duration | undefined => {
     if (!isText(text) || brokenLength(text, lengths) !== undefined) {
@@ -289,16 +295,20 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
       requireIsText(text);
       const length = brokenLength(text, lengths);
       if (length !== undefined) {
-        throw new DurationConstraintError(length, lengthRefusal(length, lengths));
+        throw new DurationConstraintError(
+          length,
+          lengthRefusal(length, lengths),
+          lengthBound(length, lengths),
+        );
       }
       const read = requireText(text);
       const duration = scanDuration(read, true);
-      if ('reason' in duration) {
-        throw spanSyntaxError(duration);
+      if ('reason' in duration || 'limit' in duration) {
+        throw spanReadError(duration);
       }
       const broken = judge(duration);
       if (broken !== undefined) {
-        throw new DurationConstraintError(broken, refusal('duration', broken, limitText(broken)));
+        throw new DurationConstraintError(broken, refusal('duration', broken, figure(broken)));
       }
       return duration;
     },
@@ -308,10 +318,10 @@ export function durationParser(options: DurationOptions = {}): DurationParser {
       requireIsText(text);
       const length = brokenLength(text, lengths);
       if (length !== undefined) {
-        return Object.freeze({ constraint: length });
+        return Object.freeze({ constraint: length, bound: lengthBound(length, lengths) });
       }
       const duration = scanDuration(requireText(text), true);
-      if ('reason' in duration) {
+      if ('reason' in duration || 'limit' in duration) {
         return duration;
       }
       const broken = judge(duration);

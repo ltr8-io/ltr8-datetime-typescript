@@ -5,6 +5,7 @@ import {
   dateRefusal,
   dateText,
   DateTimeConstraintError,
+  DateTimeLimitError,
   dateTimeParser,
   dateTimeRefusal,
   dateTimeText,
@@ -23,12 +24,15 @@ import {
   periodParser,
   periodRefusal,
   periodText,
+  SpanLimitError,
   SpanSyntaxError,
   SpanTextError,
   TimeConstraintError,
   timeParser,
   timeRefusal,
+  type DateTimeLimit,
   type DateTimeSyntaxReason,
+  type SpanLimit,
   type SpanSyntaxReason,
 } from '../src/index.js';
 import { date, dateTime, duration, period } from './values.js';
@@ -108,7 +112,6 @@ const DATE_TIME_REASONS: readonly DateTimeSyntaxReason[] = [
   'OFFSET',
   'END',
   'TRAILING',
-  'FRACTION_LENGTH',
   'MONTH',
   'DAY',
   'HOUR',
@@ -159,7 +162,6 @@ const SYNTAX: readonly SyntaxFormat[] = [
       ['OFFSET', `13:57:41.389${S}`],
       ['END', '13:57:4'],
       ['TRAILING', `13:57:41Z${S}`],
-      ['FRACTION_LENGTH', '13:57:41.3894857261Z'],
       ['HOUR', '47:57:41Z'],
       ['MINUTE', '13:78:41Z'],
       ['SECOND', '13:57:78Z'],
@@ -180,7 +182,6 @@ const SYNTAX: readonly SyntaxFormat[] = [
       ['OFFSET', `1987-06-23T13:57:41${S}`],
       ['END', '1987-06-23T13:5'],
       ['TRAILING', `1987-06-23T13:57:41Z${S}`],
-      ['FRACTION_LENGTH', '1987-06-23T13:57:41.3894857261Z'],
       ['MONTH', '1987-47-23T13:57:41Z'],
       ['DAY', '1987-02-29T13:57:41Z'],
       ['HOUR', '1987-06-23T47:57:41Z'],
@@ -196,17 +197,7 @@ const SYNTAX: readonly SyntaxFormat[] = [
     reads: [parseDuration, bounded.duration.parse],
     refusals: [durationRefusal, bounded.duration.refusal],
     type: SpanSyntaxError,
-    reasons: [
-      'DIGIT',
-      'DESIGNATOR',
-      'COMPONENT',
-      'ORDER',
-      'END',
-      'TRAILING',
-      'EMPTY',
-      'FRACTION_LENGTH',
-      'MAGNITUDE',
-    ],
+    reasons: ['DIGIT', 'DESIGNATOR', 'COMPONENT', 'ORDER', 'END', 'TRAILING', 'EMPTY'],
     cases: [
       ['DIGIT', `P${S}`],
       ['DESIGNATOR', S],
@@ -216,8 +207,6 @@ const SYNTAX: readonly SyntaxFormat[] = [
       ['END', 'PT48'],
       ['TRAILING', `P48W${S}`],
       ['EMPTY', 'PT'],
-      ['FRACTION_LENGTH', 'PT48.3894857261S'],
-      ['MAGNITUDE', 'PT48573894857261938475S'],
     ],
   },
   {
@@ -225,16 +214,7 @@ const SYNTAX: readonly SyntaxFormat[] = [
     reads: [parsePeriod, bounded.period.parse],
     refusals: [periodRefusal, bounded.period.refusal],
     type: SpanSyntaxError,
-    reasons: [
-      'DIGIT',
-      'DESIGNATOR',
-      'COMPONENT',
-      'ORDER',
-      'END',
-      'TRAILING',
-      'EMPTY',
-      'MONTHS_RANGE',
-    ],
+    reasons: ['DIGIT', 'DESIGNATOR', 'COMPONENT', 'ORDER', 'END', 'TRAILING', 'EMPTY'],
     cases: [
       ['DIGIT', `P${S}`],
       ['DESIGNATOR', S],
@@ -244,9 +224,70 @@ const SYNTAX: readonly SyntaxFormat[] = [
       ['END', 'P48'],
       ['TRAILING', `P48M${S}`],
       ['EMPTY', '-P'],
-      ['MONTHS_RANGE', 'P48573894857Y'],
     ],
   },
+];
+
+const LIMIT_KEYS = ['bound', 'index', 'limit', 'name'];
+const LIMIT_DATA = ['bound', 'index', 'limit'];
+
+/** A text past each limit of each format that has one. */
+const LIMITS: readonly (readonly [
+  string,
+  DateTimeLimit | SpanLimit,
+  string,
+  readonly ((text: Text) => unknown)[],
+  readonly ((text: Text) => object | undefined)[],
+  typeof DateTimeLimitError | typeof SpanLimitError,
+])[] = [
+  [
+    'time',
+    'FRACTION_LENGTH',
+    '13:57:41.3894857261Z',
+    [parseTime, bounded.time.parse],
+    [timeRefusal, bounded.time.refusal],
+    DateTimeLimitError,
+  ],
+  [
+    'date-time',
+    'FRACTION_LENGTH',
+    '1987-06-23T13:57:41.3894857261Z',
+    [parseDateTime, bounded.dateTime.parse],
+    [dateTimeRefusal, bounded.dateTime.refusal],
+    DateTimeLimitError,
+  ],
+  [
+    'duration',
+    'FRACTION_LENGTH',
+    'PT48.3894857261S',
+    [parseDuration, bounded.duration.parse],
+    [durationRefusal, bounded.duration.refusal],
+    SpanLimitError,
+  ],
+  [
+    'duration',
+    'MAGNITUDE',
+    'PT48573894857261938475S',
+    [parseDuration, bounded.duration.parse],
+    [durationRefusal, bounded.duration.refusal],
+    SpanLimitError,
+  ],
+  [
+    'period',
+    'MONTHS_RANGE',
+    'P48573894857Y',
+    [parsePeriod, bounded.period.parse],
+    [periodRefusal, bounded.period.refusal],
+    SpanLimitError,
+  ],
+  [
+    'period',
+    'MONTHS_RANGE',
+    '-P48573894857Y',
+    [parsePeriod, bounded.period.parse],
+    [periodRefusal, bounded.period.refusal],
+    SpanLimitError,
+  ],
 ];
 
 describe.each(SYNTAX)('a $name refused for its form', (format) => {
@@ -264,6 +305,22 @@ describe.each(SYNTAX)('a $name refused for its form', (format) => {
       }
       for (const refusal of format.refusals) {
         expectDataOfNothing(refusal(given), text, [...SYNTAX_DATA]);
+      }
+    }
+  });
+});
+
+describe.each(LIMITS)('a %s past %s', (_name, limit, text, reads, refusals, type) => {
+  it(`of ${text} says nothing of the text`, () => {
+    for (const given of bothForms(text)) {
+      for (const read of reads) {
+        const error = thrown(() => read(given));
+        expect(error).toBeInstanceOf(type);
+        expect((error as DateTimeLimitError).limit).toBe(limit);
+        expectNothingOf(error, text, LIMIT_KEYS);
+      }
+      for (const refusal of refusals) {
+        expectDataOfNothing(refusal(given), text, [...LIMIT_DATA]);
       }
     }
   });
@@ -307,6 +364,8 @@ describe('a character or an octet refused', () => {
 });
 
 const CONSTRAINT_KEYS = ['constraint', 'name'];
+/** What a refusal for a length holds besides: the length the text was held to. */
+const LENGTHS = ['MIN_LENGTH', 'MAX_LENGTH'];
 
 interface ConstraintCase {
   readonly name: string;
@@ -393,8 +452,9 @@ describe('a value refused by an option', () => {
         const error = thrown(() => parse(given));
         expect(error).toBeInstanceOf(type);
         expect((error as DateConstraintError).constraint).toBe(constraint);
-        expectNothingOf(error, text, CONSTRAINT_KEYS);
-        expectDataOfNothing(refusal(given), text, ['constraint']);
+        const bound = LENGTHS.includes(constraint) ? ['bound'] : [];
+        expectNothingOf(error, text, [...CONSTRAINT_KEYS, ...bound]);
+        expectDataOfNothing(refusal(given), text, ['constraint', ...bound]);
       }
     },
   );
@@ -404,15 +464,15 @@ describe('a value refused by an option', () => {
     for (const given of bothForms(long)) {
       const error = thrown(() => parseDuration(given));
       expect(error).toBeInstanceOf(DurationConstraintError);
-      expectNothingOf(error, long, CONSTRAINT_KEYS);
-      expectDataOfNothing(durationRefusal(given), long, ['constraint']);
+      expectNothingOf(error, long, [...CONSTRAINT_KEYS, 'bound']);
+      expectDataOfNothing(durationRefusal(given), long, ['constraint', 'bound']);
     }
     const months = `P${'4857'.repeat(20)}M`;
     for (const given of bothForms(months)) {
       const error = thrown(() => parsePeriod(given));
       expect(error).toBeInstanceOf(PeriodConstraintError);
-      expectNothingOf(error, months, CONSTRAINT_KEYS);
-      expectDataOfNothing(periodRefusal(given), months, ['constraint']);
+      expectNothingOf(error, months, [...CONSTRAINT_KEYS, 'bound']);
+      expectDataOfNothing(periodRefusal(given), months, ['constraint', 'bound']);
     }
   });
 });

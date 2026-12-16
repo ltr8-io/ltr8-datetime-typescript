@@ -1,7 +1,7 @@
 import { scanDate } from './dateTimeGrammar.js';
 import {
   DateConstraintError,
-  dateTimeSyntaxError,
+  dateTimeReadError,
   type DateConstraint,
   type DateRefusal,
   type DateTimeSyntaxRefusal,
@@ -10,7 +10,7 @@ import {
   boundConflicts,
   boundsOutOfRange,
   brokenBound,
-  limitOf,
+  boundOf,
   refusal,
   requireNone,
   requireOptions,
@@ -102,7 +102,7 @@ export function parseDate(text: string | Uint8Array): PlainDate {
   const read = requireText(text);
   const date = scanDate(read, true);
   if ('reason' in date) {
-    throw dateTimeSyntaxError(date);
+    throw dateTimeReadError(date);
   }
   return date;
 }
@@ -192,10 +192,10 @@ export function dateParser(options: DateOptions = {}): DateParser {
       const date = parseDate(text);
       const broken = judge(date);
       if (broken !== undefined) {
-        const limit = limitOf(bounds, broken);
+        const value = boundOf(bounds, broken);
         throw new DateConstraintError(
           broken,
-          refusal('date', broken, limit === undefined ? '' : writeDate(limit)),
+          refusal('date', broken, value === undefined ? '' : writeDate(value)),
         );
       }
       return date;

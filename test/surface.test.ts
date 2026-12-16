@@ -63,6 +63,10 @@ describe('the surface of the library', () => {
         'DateTimeConstraintError',
         'DurationConstraintError',
         'PeriodConstraintError',
+        'DateTimeLimitError',
+        'SpanLimitError',
+        'isDateTimeParserError',
+        'isSpanParserError',
       ].sort(),
     );
   });

@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+
 import {
   DateConstraintError,
   dateOptionViolations,
@@ -5,6 +7,7 @@ import {
   dateRefusal,
   dateText,
   DateTimeConstraintError,
+  DateTimeLimitError,
   dateTimeOptionViolations,
   dateTimeParser,
   dateTimeRefusal,
@@ -31,6 +34,7 @@ import {
   periodParser,
   periodRefusal,
   periodText,
+  SpanLimitError,
   SpanSyntaxError,
   SpanTextError,
   TimeConstraintError,
@@ -43,11 +47,13 @@ import {
   tryParseDuration,
   tryParsePeriod,
   tryParseTime,
+  type DateTimeLimit,
   type Duration,
   type OffsetDateTime,
   type OffsetTime,
   type Period,
   type PlainDate,
+  type SpanLimit,
 } from '../../src/index.js';
 import {
   codePointIndex,
@@ -56,12 +62,15 @@ import {
   describeThrown,
   type Format,
   hasLoneSurrogate,
+  hubCases,
   type HubCase,
   type Json,
   jsonDiffers,
   judgeRead,
   judgeWrite,
   outcomeOf,
+  suiteLimits,
+  type SyntaxRefusal,
 } from './suite.js';
 
 /**
@@ -130,12 +139,80 @@ const FORMATS: Readonly<Record<string, Format>> = {
   period: format([...LENGTHS, ...BOUNDS, 'multiple_of'], SPAN_REASONS, ['MONTHS_RANGE']),
 };
 
+/** The limits of the library, by its two kinds: a `Record`, so that a limit added is listed. */
+const DATE_TIME_LIMITS: Readonly<Record<DateTimeLimit, true>> = { FRACTION_LENGTH: true };
+const SPAN_LIMITS: Readonly<Record<SpanLimit, true>> = {
+  FRACTION_LENGTH: true,
+  MAGNITUDE: true,
+  MONTHS_RANGE: true,
+};
+
+/**
+ * The figures this port answers as each limit's bound, as the README's list states them on the
+ * side the value passed: a period's months are past one end of a signed 32-bit count or the other.
+ */
+const LIMIT_BOUNDS: Readonly<Record<DateTimeLimit | SpanLimit, readonly (number | bigint)[]>> = {
+  FRACTION_LENGTH: [9, 9n],
+  MAGNITUDE: [2n ** 63n - 1n],
+  MONTHS_RANGE: [2n ** 31n - 1n, -(2n ** 31n)],
+};
+
+/**
+ * The README's list of limits, `## The limits`, as the shared reader gives it: each reason that is
+ * a limit, and the formats that read it. A case refused with one of them for one of those formats
+ * is held to the library's limit kind, and never to its syntax refusal.
+ */
+function listedLimits(directory: string): ReadonlyMap<string, readonly string[]> {
+  const listed = suiteLimits(directory);
+  if ('fault' in listed) throw new Error(`the suite's ${listed.file} ${listed.fault}`);
+  return new Map(listed.map(({ refusal, reads }) => [refusal, reads]));
+}
+
+const SUITE = hubCases('ltr8-datetime');
+const LIMITS: ReadonlyMap<string, readonly string[]> =
+  'directory' in SUITE ? listedLimits(SUITE.directory) : new Map();
+
+/** A syntax refusal of the library, or its limit refusal, as it states either. */
+type Refused =
+  | { readonly reason: string; readonly index: number }
+  | { readonly limit: string; readonly bound: number | bigint; readonly index?: number };
+
+/**
+ * A refusal of the library for a text of `format`, as a case states one. A limit is named as the
+ * case names its reason, where the README lists it for the format and its bound is the figure the
+ * list states. Otherwise the name differs, so that the case fails: a reason the README lists as a
+ * limit and the library refuses as syntax, a limit it does not list, or another figure.
+ */
+function asStated(
+  format: string,
+  refused: Refused,
+  index: (at: number) => number | undefined,
+): SyntaxRefusal {
+  const at = refused.index === undefined ? undefined : index(refused.index);
+  if ('reason' in refused) {
+    const isLimit = LIMITS.get(refused.reason)?.includes(format) === true;
+    return {
+      reason: isLimit ? `${refused.reason}, a limit, as syntax` : refused.reason,
+      index: at,
+    };
+  }
+  const { limit, bound } = refused;
+  if (LIMITS.get(limit)?.includes(format) !== true) {
+    return { reason: `${limit}, a limit the README does not list for ${format}`, index: at };
+  }
+  const figures: readonly (number | bigint)[] =
+    (LIMIT_BOUNDS as Readonly<Record<string, readonly (number | bigint)[]>>)[limit] ?? [];
+  return {
+    reason: figures.includes(bound) ? limit : `${limit} at the bound ${String(bound)}`,
+    index: at,
+  };
+}
+
 /**
  * A refusal the library answers as data, as much of it as a case states: every refusal type of
  * the five formats is one.
  */
-type Answered =
-  { readonly reason: string; readonly index: number } | { readonly constraint: string };
+type Answered = Refused | { readonly constraint: string };
 
 /** A parser of the library, as much of it as a case asks. */
 interface Parser<V> {
@@ -163,7 +240,8 @@ interface Kit<V> {
   readonly fields: (value: V) => Json;
   /** The library's value of the fields a case states, which may be one no read gives. */
   readonly value: (fields: Readonly<Record<string, Json>>) => V;
-  readonly syntax: (thrown: unknown) => { reason: string; index: number } | undefined;
+  /** The library's syntax or limit refusal in what was thrown. */
+  readonly syntax: (thrown: unknown) => Refused | undefined;
   readonly constraint: (thrown: unknown) => string | undefined;
   readonly writerReason: (thrown: unknown) => string | undefined;
 }
@@ -241,16 +319,23 @@ function optionName(constraint: string): string {
   return constraint.toLowerCase();
 }
 
-function dateTimeSyntax(thrown: unknown): { reason: string; index: number } | undefined {
-  return thrown instanceof DateTimeSyntaxError
-    ? { reason: thrown.reason, index: thrown.index }
-    : undefined;
+function dateTimeSyntax(thrown: unknown): Refused | undefined {
+  if (thrown instanceof DateTimeSyntaxError) {
+    return { reason: thrown.reason, index: thrown.index };
+  }
+  return thrown instanceof DateTimeLimitError ? limitOf(thrown) : undefined;
 }
 
-function spanSyntax(thrown: unknown): { reason: string; index: number } | undefined {
-  return thrown instanceof SpanSyntaxError
-    ? { reason: thrown.reason, index: thrown.index }
-    : undefined;
+function spanSyntax(thrown: unknown): Refused | undefined {
+  if (thrown instanceof SpanSyntaxError) {
+    return { reason: thrown.reason, index: thrown.index };
+  }
+  return thrown instanceof SpanLimitError ? limitOf(thrown) : undefined;
+}
+
+function limitOf(thrown: DateTimeLimitError | SpanLimitError): Refused {
+  const { limit, bound, index } = thrown;
+  return index === undefined ? { limit, bound } : { limit, bound, index };
 }
 
 function dateTimeWriterReason(thrown: unknown): string | undefined {
@@ -521,7 +606,7 @@ function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
         const refusal = kit.syntax(thrown);
         return refusal === undefined
           ? undefined
-          : { reason: refusal.reason, index: index(within(refusal.index, length)) };
+          : asStated(c.format, refusal, (at) => index(within(at, length)));
       },
       constraint: kit.constraint,
       differs: (value, accepted) => jsonDiffers(kit.fields(value), accepted),
@@ -533,7 +618,7 @@ function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
       refused: (answer) =>
         'constraint' in answer
           ? { constraint: optionName(answer.constraint) }
-          : { reason: answer.reason, index: index(within(answer.index, length)) },
+          : asStated(c.format, answer, (at) => index(within(at, length))),
     });
 
   if (c.octets !== undefined) {
@@ -596,3 +681,17 @@ function judge(c: HubCase): string[] {
 const COUNTS: Counts = { run: 4552, skipped: {} };
 
 describeHubSuite('ltr8-datetime', FORMATS, judge, COUNTS);
+
+describe("the README's list of limits", () => {
+  it.skipIf(!('directory' in SUITE))('is the limits of this port, each of its kind', () => {
+    const kindOf = (format: string): Readonly<Record<string, true>> =>
+      format === 'duration' || format === 'period' ? SPAN_LIMITS : DATE_TIME_LIMITS;
+    for (const [limit, reads] of LIMITS) {
+      for (const format of reads) {
+        expect(Object.keys(kindOf(format)), `${limit} of ${format}`).toContain(limit);
+      }
+    }
+    const ours = new Set([...Object.keys(DATE_TIME_LIMITS), ...Object.keys(SPAN_LIMITS)]);
+    expect([...LIMITS.keys()].sort()).toEqual([...ours].sort());
+  });
+});

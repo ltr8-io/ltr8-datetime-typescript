@@ -1,7 +1,8 @@
 import { scanTime } from './dateTimeGrammar.js';
 import {
-  dateTimeSyntaxError,
+  dateTimeReadError,
   TimeConstraintError,
+  type DateTimeLimitRefusal,
   type DateTimeSyntaxRefusal,
   type TimeConstraint,
   type TimeRefusal,
@@ -12,7 +13,7 @@ import {
   brokenBound,
   fractionDigitsOutOfRange,
   fractionStep,
-  limitOf,
+  boundOf,
   refusal,
   requireNone,
   requireOptions,
@@ -63,6 +64,7 @@ export interface TimeParser {
    * The time `text` names, if the options admit it.
    *
    * @throws DateTimeSyntaxError if the text is not a time
+   * @throws DateTimeLimitError if it passes a limit
    * @throws TimeConstraintError if it is one and an option refuses it
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
@@ -74,7 +76,8 @@ export interface TimeParser {
   /**
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a time: where the text is no time, the reason, index and detail a
-   * `DateTimeSyntaxError` states, and where it is one and an option refuses it, the constraint a
+   * `DateTimeSyntaxError` states; where it passes a limit, the limit, bound and index a
+   * `DateTimeLimitError` states; and where it is one and an option refuses it, the constraint a
    * `TimeConstraintError` states. The answer is frozen, and holds nothing of the text.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
@@ -105,10 +108,10 @@ const TIME: Kind<OffsetTime> = {
  * kept as it is written, to `23:59` either way; `-00:00`, which RFC 3339 section 4.3 keeps for
  * a time whose local offset is unknown, is an offset of 0 with `unknownOffset` set.
  *
- * Two of the times RFC 3339 admits are refused, each with a reason of its own so that the
- * refusal is never mistaken for one of the form: a leap second, second `60`, which is no time of
- * day on 00:00:00 to 24:00:00 and no instant the host's counts of time name; and a fraction of
- * more than nine digits, finer than a nanosecond, whatever the digits are, which is refused and
+ * Two of the times RFC 3339 admits are refused, so that the refusal is never mistaken for one of
+ * the form: a leap second, second `60`, which is no time of day on 00:00:00 to 24:00:00 and no
+ * instant the host's counts of time name, with a reason of its own; and a fraction of more than
+ * nine digits, finer than a nanosecond, whatever the digits are, which is refused as a limit and
  * not rounded.
  *
  * The text is a string, or the octets of one as a `Uint8Array`, ASCII or UTF-8, read where they
@@ -116,13 +119,14 @@ const TIME: Kind<OffsetTime> = {
  *
  * @returns the time the text names, frozen, in the offset it is written in
  * @throws DateTimeSyntaxError if the text is not of the form, or a field is out of its range
+ * @throws DateTimeLimitError if its fraction has more than nine digits, limit `FRACTION_LENGTH`
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function parseTime(text: string | Uint8Array): OffsetTime {
   const read = requireText(text);
   const time = scanTime(read, true);
-  if ('reason' in time) {
-    throw dateTimeSyntaxError(time);
+  if ('reason' in time || 'limit' in time) {
+    throw dateTimeReadError(time);
   }
   return time;
 }
@@ -145,15 +149,18 @@ export function isValidTime(text: string | Uint8Array): boolean {
 
 /**
  * Why and where `parseTime` would refuse `text`, as data and without an error made, or
- * undefined where it would return a time. The answer is frozen, and is what the
- * `DateTimeSyntaxError` of `parseTime` states: the same reason, index and detail, the index
- * counting the UTF-16 units of a string and the octets of a `Uint8Array`.
+ * undefined where it would return a time. The answer is frozen, and is what the error of
+ * `parseTime` states: the reason, index and detail of a `DateTimeSyntaxError`, or the limit, bound
+ * and index of a `DateTimeLimitError`, the index counting the UTF-16 units of a string and the
+ * octets of a `Uint8Array`.
  *
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
-export function timeRefusal(text: string | Uint8Array): DateTimeSyntaxRefusal | undefined {
+export function timeRefusal(
+  text: string | Uint8Array,
+): DateTimeSyntaxRefusal | DateTimeLimitRefusal | undefined {
   const time = scanTime(requireText(text), true);
-  return 'reason' in time ? time : undefined;
+  return 'reason' in time || 'limit' in time ? time : undefined;
 }
 
 /**
@@ -225,10 +232,10 @@ export function timeParser(options: TimeOptions = {}): TimeParser {
       const time = parseTime(text);
       const broken = judge(time);
       if (broken !== undefined) {
-        const limit = broken === 'FRACTION_DIGITS' ? undefined : limitOf(bounds, broken);
+        const value = broken === 'FRACTION_DIGITS' ? undefined : boundOf(bounds, broken);
         throw new TimeConstraintError(
           broken,
-          refusal('time', broken, limit === undefined ? String(fractionDigits) : writeTime(limit)),
+          refusal('time', broken, value === undefined ? String(fractionDigits) : writeTime(value)),
         );
       }
       return time;
@@ -237,7 +244,7 @@ export function timeParser(options: TimeOptions = {}): TimeParser {
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): TimeRefusal | undefined => {
       const time = scanTime(requireText(text), true);
-      if ('reason' in time) {
+      if ('reason' in time || 'limit' in time) {
         return time;
       }
       const broken = judge(time);

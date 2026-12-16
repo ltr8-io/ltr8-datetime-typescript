@@ -1,11 +1,12 @@
 import {
   PeriodConstraintError,
-  spanSyntaxError,
+  spanReadError,
   type PeriodConstraint,
   type PeriodRefusal,
 } from './errors.js';
 import {
   brokenLength,
+  lengthBound,
   lengthRefusal,
   lengthViolations,
   settledLengths,
@@ -16,7 +17,7 @@ import {
   boundConflicts,
   boundsOutOfRange,
   brokenBound,
-  limitOf,
+  boundOf,
   isText,
   refusal,
   requireIsText,
@@ -64,6 +65,7 @@ export interface PeriodParser {
    * @throws PeriodConstraintError if the options refuse the text's length, whatever the text, or the
    *   text is a period and they refuse it
    * @throws SpanSyntaxError if the text is of a length they admit and is not a period
+   * @throws SpanLimitError if it is of a length they admit and passes a limit
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
   readonly parse: (text: string | Uint8Array) => Period;
@@ -77,8 +79,10 @@ export interface PeriodParser {
   /**
    * Why `parse` would refuse `text`, as data and without an error made, or undefined where it
    * would return a period: where the text is no period, the reason, index and detail a
-   * `SpanSyntaxError` states, and where an option refuses it, the constraint a
-   * `PeriodConstraintError` states. The answer is frozen, and holds nothing of the text.
+   * `SpanSyntaxError` states; where it passes a limit, the limit, bound and index a
+   * `SpanLimitError` states; and where an option refuses it, the constraint a
+   * `PeriodConstraintError` states, with the bound of a length. The answer is frozen, and holds
+   * nothing of the text.
    *
    * @throws TypeError if `text` is neither a string nor a `Uint8Array`
    */
@@ -114,16 +118,17 @@ const PERIOD: Kind<Period> = {
  *
  * A year is twelve months, so the value is a count of months and `P1Y6M` and `P18M` are one
  * period. A week, a day and a time part are refused, being no number of months: `parseDuration`
- * reads those. A period outside -2147483648 to 2147483647 months is refused with a reason of its
+ * reads those. A period outside -2147483648 to 2147483647 months is refused as a limit of its
  * own.
  *
  * The text is a string, or the octets of one as a `Uint8Array`, ASCII or UTF-8, read where they
  * are: an octet past ASCII is refused where it stands, and a refusal's index counts octets.
- * It is of at most 64 code points, and {@link periodParser} makes a parser of another limit.
+ * It is of at most 64 code points, and {@link periodParser} makes a parser of another bound.
  *
  * @returns the period the text names, frozen
- * @throws PeriodConstraintError if the text is longer, for `MAX_LENGTH`
- * @throws SpanSyntaxError if the text is not of the form, or is outside the range
+ * @throws PeriodConstraintError if the text is longer, for `MAX_LENGTH`, with the bound 64
+ * @throws SpanSyntaxError if the text is not of the form
+ * @throws SpanLimitError if its months are outside -2147483648 to 2147483647, `MONTHS_RANGE`
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
 export function parsePeriod(text: string | Uint8Array): Period {
@@ -146,9 +151,9 @@ export function isValidPeriod(text: string | Uint8Array): boolean {
 /**
  * Why and where `parsePeriod` would refuse `text`, as data and without an error made, or
  * undefined where it would return a period. The answer is frozen, and is what the error of
- * `parsePeriod` states: the reason, index and detail of a `SpanSyntaxError`, the index counting the
- * UTF-16 units of a string and the octets of a `Uint8Array`, or the constraint of a
- * `PeriodConstraintError`, `MAX_LENGTH`.
+ * `parsePeriod` states: the reason, index and detail of a `SpanSyntaxError`, or the limit, bound and
+ * index of a `SpanLimitError`, the index counting the UTF-16 units of a string and the octets of a
+ * `Uint8Array`; or the constraint and bound of a `PeriodConstraintError`, `MAX_LENGTH` and 64.
  *
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */
@@ -253,19 +258,23 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
       requireIsText(text);
       const length = brokenLength(text, lengths);
       if (length !== undefined) {
-        throw new PeriodConstraintError(length, lengthRefusal(length, lengths));
+        throw new PeriodConstraintError(
+          length,
+          lengthRefusal(length, lengths),
+          lengthBound(length, lengths),
+        );
       }
       const read = requireText(text);
       const period = scanPeriod(read, true);
-      if ('reason' in period) {
-        throw spanSyntaxError(period);
+      if ('reason' in period || 'limit' in period) {
+        throw spanReadError(period);
       }
       const broken = judge(period);
       if (broken !== undefined) {
-        const limit = broken === 'MULTIPLE_OF' ? multipleOf : limitOf(bounds, broken);
+        const value = broken === 'MULTIPLE_OF' ? multipleOf : boundOf(bounds, broken);
         throw new PeriodConstraintError(
           broken,
-          refusal('period', broken, limit === undefined ? '' : writePeriod(limit)),
+          refusal('period', broken, value === undefined ? '' : writePeriod(value)),
         );
       }
       return period;
@@ -276,10 +285,10 @@ export function periodParser(options: PeriodOptions = {}): PeriodParser {
       requireIsText(text);
       const length = brokenLength(text, lengths);
       if (length !== undefined) {
-        return Object.freeze({ constraint: length });
+        return Object.freeze({ constraint: length, bound: lengthBound(length, lengths) });
       }
       const period = scanPeriod(requireText(text), true);
-      if ('reason' in period) {
+      if ('reason' in period || 'limit' in period) {
         return period;
       }
       const broken = judge(period);

@@ -5,7 +5,8 @@
  *
  * Each is read from its text, a string or the octets of one, to a frozen plain value and written
  * back to it, by the strict form and nothing wider. A text refused says why and where, in the
- * error a read raises or as data with no error made, and a value whose fields hold what the form
+ * error a read raises or as data with no error made; a text past a limit no option moves is told
+ * from one out of form and from one an option refuses; and a value whose fields hold what the form
  * does not write says why it has no text. A parser made with options also holds a value within
  * bounds, on a grid of the fraction of a second, or to a step. A time keeps its offset as it is
  * written, the unknown local offset included. Dates, times and date-times are ordered, and a
@@ -97,15 +98,19 @@ export {
 // Options no parser can be built with.
 export { type OptionRule, type OptionViolation } from './options.js';
 
-// Why and where a text was refused and which option refused a value, thrown and as data, and
-// why a value has no text.
+// Why and where a text was refused, which option refused a value and which limit a text passed,
+// thrown and as data, and why a value has no text.
 export {
   DateConstraintError,
   DateTimeConstraintError,
+  DateTimeLimitError,
   DateTimeSyntaxError,
   DateTimeTextError,
   DurationConstraintError,
+  isDateTimeParserError,
+  isSpanParserError,
   PeriodConstraintError,
+  SpanLimitError,
   SpanSyntaxError,
   SpanTextError,
   TimeConstraintError,
@@ -114,6 +119,9 @@ export {
   type DateRefusal,
   type DateTimeConstraint,
   type DateTimeConstraintRefusal,
+  type DateTimeLimit,
+  type DateTimeLimitRefusal,
+  type DateTimeParserError,
   type DateTimeRefusal,
   type DateTimeSyntaxReason,
   type DateTimeSyntaxRefusal,
@@ -124,6 +132,9 @@ export {
   type PeriodConstraint,
   type PeriodConstraintRefusal,
   type PeriodRefusal,
+  type SpanLimit,
+  type SpanLimitRefusal,
+  type SpanParserError,
   type SpanSyntaxReason,
   type SpanSyntaxRefusal,
   type SpanTextReason,

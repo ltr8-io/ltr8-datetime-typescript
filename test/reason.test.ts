@@ -69,8 +69,6 @@ const REFUSALS: readonly (readonly [Format, string, DateTimeSyntaxReason, number
   ['TIME', '12:00:00ZZ', 'TRAILING', 9],
   ['TIME', '12:00:00+01:000', 'TRAILING', 14],
   ['TIME', '24:00:00.1234567890', 'END', 19],
-  ['TIME', '24:00:00.1234567890Z', 'FRACTION_LENGTH', 18],
-  ['TIME', '12:00:00.0000000000Z', 'FRACTION_LENGTH', 18],
   ['TIME', '24:00:00Z', 'HOUR', 0],
   ['TIME', '99:99:99Z', 'HOUR', 0],
   ['TIME', '23:60:00Z', 'MINUTE', 3],
@@ -84,7 +82,6 @@ const REFUSALS: readonly (readonly [Format, string, DateTimeSyntaxReason, number
   ['DATE_TIME', '2026-01-01', 'END', 10],
   ['DATE_TIME', '2026-01-01T0:00:00Z', 'DIGIT', 12],
   ['DATE_TIME', '2026-01-01T00:00:00', 'END', 19],
-  ['DATE_TIME', '2026-02-30T00:00:00.1234567890Z', 'FRACTION_LENGTH', 29],
   ['DATE_TIME', '2026-02-30T24:00:00Z', 'DAY', 8],
   ['DATE_TIME', '2026-13-01T00:00:00Z', 'MONTH', 5],
   ['DATE_TIME', '2026-01-01T24:00:00Z', 'HOUR', 11],
@@ -121,7 +118,6 @@ describe('a text that is not of the form', () => {
       'OFFSET',
       'END',
       'TRAILING',
-      'FRACTION_LENGTH',
       'MONTH',
       'DAY',
       'HOUR',
@@ -172,12 +168,6 @@ describe('a text that is not of the form', () => {
     expect(detail('TIME', '23:59:60Z')).toBe('has a leap second at index 6, which no value holds');
     expect(detail('TIME', '12:00:00+24:00')).toBe('has an offset hour at index 9 past 23');
     expect(detail('TIME', '12:00:00-00:60')).toBe('has an offset minute at index 12 past 59');
-    expect(detail('TIME', '12:00:00.0000000000Z')).toBe(
-      'has a tenth fractional-second digit at index 18, finer than a nanosecond, the finest resolution a value holds',
-    );
-    expect(detail('DATE_TIME', '2026-01-01T00:00:00.123456789012+01:00')).toBe(
-      'has a tenth fractional-second digit at index 29, finer than a nanosecond, the finest resolution a value holds',
-    );
     expect(detail('DATE_TIME', '2026-01-01 00:00:00Z')).toBe(
       "has a character other than 'T' or 't' at index 10",
     );

@@ -129,6 +129,7 @@ function format(
   };
 }
 
+// A case states a limit as a reason, as any other refusal, so the reasons keep the three limits.
 const FORMATS: Readonly<Record<string, Format>> = {
   date: format(BOUNDS, DATE_TIME_REASONS, ['YEAR']),
   time: format([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, []),
@@ -148,14 +149,29 @@ const SPAN_LIMITS: Readonly<Record<SpanLimit, true>> = {
 };
 
 /**
- * The figures this port answers as each limit's bound, as the README's list states them on the
- * side the value passed: a period's months are past one end of a signed 32-bit count or the other.
+ * The figures this port answers as each limit's bound, as the README's list states them, of a
+ * text with no sign or with `+`.
  */
 const LIMIT_BOUNDS: Readonly<Record<DateTimeLimit | SpanLimit, readonly (number | bigint)[]>> = {
   FRACTION_LENGTH: [9, 9n],
   MAGNITUDE: [2n ** 63n - 1n],
-  MONTHS_RANGE: [2n ** 31n - 1n, -(2n ** 31n)],
+  MONTHS_RANGE: [2n ** 31n - 1n],
 };
+
+/**
+ * The figures of a limit whose bound is another of a text with `-`: a negative period's months
+ * are past the other end of a signed 32-bit count.
+ */
+const NEGATIVE_LIMIT_BOUNDS: Readonly<
+  Partial<Record<DateTimeLimit | SpanLimit, readonly (number | bigint)[]>>
+> = {
+  MONTHS_RANGE: [-(2n ** 31n)],
+};
+
+/** Whether a text, or its UTF-8 octets, begins with `-`. */
+function isNegative(given: string | Uint8Array): boolean {
+  return typeof given === 'string' ? given.startsWith('-') : given[0] === 0x2d;
+}
 
 /**
  * The README's list of limits, `## The limits`, as the shared reader gives it: each reason that is
@@ -180,13 +196,15 @@ type Refused =
 /**
  * A refusal of the library for a text of `format`, as a case states one. A limit is named as the
  * case names its reason, where the README lists it for the format and its bound is the figure the
- * list states. Otherwise the name differs, so that the case fails: a reason the README lists as a
- * limit and the library refuses as syntax, a limit it does not list, or another figure.
+ * list states, on the side of the text's sign where `negative` says it begins with `-`. Otherwise
+ * the name differs, so that the case fails: a reason the README lists as a limit and the library
+ * refuses as syntax, a limit it does not list, or another figure.
  */
 function asStated(
   format: string,
   refused: Refused,
   index: (at: number) => number | undefined,
+  negative: boolean,
 ): SyntaxRefusal {
   const at = refused.index === undefined ? undefined : index(refused.index);
   if ('reason' in refused) {
@@ -200,8 +218,9 @@ function asStated(
   if (LIMITS.get(limit)?.includes(format) !== true) {
     return { reason: `${limit}, a limit the README does not list for ${format}`, index: at };
   }
-  const figures: readonly (number | bigint)[] =
-    (LIMIT_BOUNDS as Readonly<Record<string, readonly (number | bigint)[]>>)[limit] ?? [];
+  const of = (bounds: Readonly<Partial<Record<string, readonly (number | bigint)[]>>>) =>
+    bounds[limit];
+  const figures = (negative ? of(NEGATIVE_LIMIT_BOUNDS) : undefined) ?? of(LIMIT_BOUNDS) ?? [];
   return {
     reason: figures.includes(bound) ? limit : `${limit} at the bound ${String(bound)}`,
     index: at,
@@ -606,7 +625,7 @@ function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
         const refusal = kit.syntax(thrown);
         return refusal === undefined
           ? undefined
-          : asStated(c.format, refusal, (at) => index(within(at, length)));
+          : asStated(c.format, refusal, (at) => index(within(at, length)), isNegative(given));
       },
       constraint: kit.constraint,
       differs: (value, accepted) => jsonDiffers(kit.fields(value), accepted),
@@ -618,7 +637,7 @@ function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
       refused: (answer) =>
         'constraint' in answer
           ? { constraint: optionName(answer.constraint) }
-          : asStated(c.format, answer, (at) => index(within(at, length))),
+          : asStated(c.format, answer, (at) => index(within(at, length)), isNegative(given)),
     });
 
   if (c.octets !== undefined) {

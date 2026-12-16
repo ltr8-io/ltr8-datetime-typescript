@@ -151,9 +151,9 @@ export function isValidPeriod(text: string | Uint8Array): boolean {
 /**
  * Why and where `parsePeriod` would refuse `text`, as data and without an error made, or
  * undefined where it would return a period. The answer is frozen, and is what the error of
- * `parsePeriod` states: the reason, index and detail of a `SpanSyntaxError`, or the limit, bound and
- * index of a `SpanLimitError`, the index counting the UTF-16 units of a string and the octets of a
- * `Uint8Array`; or the constraint and bound of a `PeriodConstraintError`, `MAX_LENGTH` and 64.
+ * `parsePeriod` states: the reason, index and detail of a `SpanSyntaxError`, or the limit, bound
+ * and index of a `SpanLimitError`, the index counting the UTF-16 units of a string and the octets
+ * of a `Uint8Array`; or the constraint and bound of a `PeriodConstraintError`, `MAX_LENGTH` and 64.
  *
  * @throws TypeError if `text` is neither a string nor a `Uint8Array`
  */

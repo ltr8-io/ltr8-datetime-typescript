@@ -371,9 +371,10 @@ export class DateTimeSyntaxError extends SyntaxError {
 }
 
 /**
- * Thrown when text is not a duration or a period of the form read. {@link reason} and {@link index} say what was wrong and where, and are the same
- * in every port of this library. {@link detail} and the message are for reading and may change,
- * and hold nothing of the text, as {@link DateTimeSyntaxError}'s do.
+ * Thrown when text is not a duration or a period of the form read. {@link reason} and {@link index}
+ * say what was wrong and where, and are the same in every port of this library. {@link detail} and
+ * the message are for reading and may change, and hold nothing of the text, as
+ * {@link DateTimeSyntaxError}'s do.
  */
 export class SpanSyntaxError extends SyntaxError {
   override readonly name = 'SpanSyntaxError';

@@ -2,12 +2,16 @@
  * The one scanner behind every reading of a date, a time and a date-time. A fault is answered
  * and never thrown: where `explain`, as the frozen data of why and where, of which a read that
  * raises makes its error and which a refusal function returns; and otherwise as undefined, so
- * that the forms that only say whether a text is read build nothing. The form is walked first
- * and the fields judged after it, in the order `DateTimeSyntaxReason` states; a value is built
- * from fields already judged.
+ * that the forms that only say whether a text is read build nothing. The form is walked first,
+ * then the fraction's length, a limit, and then the fields, in the order `DateTimeSyntaxReason`
+ * states; a value is built from fields already judged.
  */
 
-import type { DateTimeSyntaxReason, DateTimeSyntaxRefusal } from './errors.js';
+import type {
+  DateTimeLimitRefusal,
+  DateTimeSyntaxReason,
+  DateTimeSyntaxRefusal,
+} from './errors.js';
 import { lengthOfMonth, type OffsetDateTime, type OffsetTime, type PlainDate } from './values.js';
 
 /** What a scan answers of a text it refuses: the refusal where it explains, and else nothing. */
@@ -54,15 +58,21 @@ export function scanDate(text: string, explain: boolean): PlainDate | Refused {
   return Object.freeze(dateFields(text));
 }
 
-export function scanTime(text: string, explain: true): OffsetTime | DateTimeSyntaxRefusal;
+export function scanTime(
+  text: string,
+  explain: true,
+): OffsetTime | DateTimeSyntaxRefusal | DateTimeLimitRefusal;
 export function scanTime(text: string, explain: false): OffsetTime | undefined;
-export function scanTime(text: string, explain: boolean): OffsetTime | Refused {
+export function scanTime(
+  text: string,
+  explain: boolean,
+): OffsetTime | Refused | DateTimeLimitRefusal {
   const offset = timeForm(text, 0, explain);
   if (typeof offset !== 'number') {
     return offset;
   }
   if (fractionLength(0, offset) > NANO_DIGITS) {
-    return refusedAt(explain, 'FRACTION_LENGTH', FRACTION + NANO_DIGITS);
+    return pastFraction(explain, FRACTION + NANO_DIGITS);
   }
   const fault = timeFault(text, 0, offset);
   if (fault !== undefined) {
@@ -71,9 +81,15 @@ export function scanTime(text: string, explain: boolean): OffsetTime | Refused {
   return Object.freeze(timeFields(text, 0, offset));
 }
 
-export function scanDateTime(text: string, explain: true): OffsetDateTime | DateTimeSyntaxRefusal;
+export function scanDateTime(
+  text: string,
+  explain: true,
+): OffsetDateTime | DateTimeSyntaxRefusal | DateTimeLimitRefusal;
 export function scanDateTime(text: string, explain: false): OffsetDateTime | undefined;
-export function scanDateTime(text: string, explain: boolean): OffsetDateTime | Refused {
+export function scanDateTime(
+  text: string,
+  explain: boolean,
+): OffsetDateTime | Refused | DateTimeLimitRefusal {
   const separator = form(text, 0, DATE, explain);
   if (typeof separator !== 'number') {
     return separator;
@@ -91,7 +107,7 @@ export function scanDateTime(text: string, explain: boolean): OffsetDateTime | R
     return offset;
   }
   if (fractionLength(at, offset) > NANO_DIGITS) {
-    return refusedAt(explain, 'FRACTION_LENGTH', at + FRACTION + NANO_DIGITS);
+    return pastFraction(explain, at + FRACTION + NANO_DIGITS);
   }
   const inDate = dateFault(text, 0);
   if (inDate !== undefined) {
@@ -297,6 +313,16 @@ function refusedAt(
 }
 
 /**
+ * What is answered of a fraction of more than nine digits, `index` being the tenth: the limit
+ * where `explain`, and else nothing.
+ */
+function pastFraction(explain: boolean, index: number): DateTimeLimitRefusal | undefined {
+  return explain
+    ? Object.freeze({ limit: 'FRACTION_LENGTH', bound: NANO_DIGITS, index })
+    : undefined;
+}
+
+/**
  * The predicate a refusal states, made of its reason, its index and what the form expects there
  * alone: a refusal holds nothing of the text, so that it is safe to log.
  */
@@ -311,11 +337,6 @@ function detail(reason: DateTimeSyntaxReason, index: number, expected: string): 
       return `ends at index ${at}, where ${expected} belongs`;
     case 'TRAILING':
       return `continues at index ${at}, after its form is complete`;
-    case 'FRACTION_LENGTH':
-      return (
-        `has a tenth fractional-second digit at index ${at}, finer than a nanosecond, ` +
-        'the finest resolution a value holds'
-      );
     case 'MONTH':
       return `has a month at index ${at} outside 01 to 12`;
     case 'DAY':

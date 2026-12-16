@@ -4,6 +4,7 @@ import {
   dateOptionViolations,
   dateParser,
   DateTimeConstraintError,
+  DateTimeLimitError,
   dateTimeOptionViolations,
   dateTimeParser,
   DateTimeSyntaxError,
@@ -319,12 +320,12 @@ describe('fractionDigits', () => {
 });
 
 describe('a text a parser with options reads', () => {
-  it('is a syntax refusal where it is not of the form, whatever the options', () => {
+  it('is a syntax refusal where it is not of the form, and past a limit a limit refusal, whatever the options', () => {
     expect(() => dateParser({ max: date('2000-01-01') }).parse('2026-02-30')).toThrow(
       DateTimeSyntaxError,
     );
     expect(() => timeParser({ fractionDigits: 0 }).parse('12:00:00.1234567890Z')).toThrow(
-      DateTimeSyntaxError,
+      DateTimeLimitError,
     );
     expect(() => dateTimeParser().parse('2026-01-01T23:59:60Z')).toThrow(DateTimeSyntaxError);
   });

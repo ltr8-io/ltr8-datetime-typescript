@@ -80,17 +80,6 @@ const REFUSALS: readonly (readonly [Span, string, SpanSyntaxReason, number])[] =
   ['DURATION', 'P', 'EMPTY', 1],
   ['DURATION', 'PT', 'EMPTY', 2],
   ['DURATION', '-PT', 'EMPTY', 3],
-  ['DURATION', 'PT0.1234567890S', 'FRACTION_LENGTH', 13],
-  ['DURATION', 'P99999999999999999999DT0.0000000000S', 'FRACTION_LENGTH', 34],
-  ['DURATION', 'PT9223372036.854775808S', 'MAGNITUDE', 2],
-  ['DURATION', '-PT9223372036.854775808S', 'MAGNITUDE', 3],
-  ['DURATION', '-P106752D', 'MAGNITUDE', 2],
-  ['DURATION', 'P106751DT23H47M16.854775808S', 'MAGNITUDE', 15],
-  ['DURATION', 'P106751DT24H', 'MAGNITUDE', 9],
-  ['DURATION', 'PT99999999999999999999999H', 'MAGNITUDE', 2],
-  ['DURATION', 'P15251W', 'MAGNITUDE', 1],
-  ['DURATION', 'PT99999999H1M', 'MAGNITUDE', 2],
-  ['DURATION', 'P106752DT1H1M1S', 'MAGNITUDE', 1],
   ['PERIOD', 'PX', 'DIGIT', 1],
   ['PERIOD', 'P1Yx', 'DIGIT', 3],
   ['PERIOD', '1Y', 'DESIGNATOR', 0],
@@ -110,11 +99,6 @@ const REFUSALS: readonly (readonly [Span, string, SpanSyntaxReason, number])[] =
   ['PERIOD', 'P1M15D', 'TRAILING', 3],
   ['PERIOD', 'P', 'EMPTY', 1],
   ['PERIOD', '-P', 'EMPTY', 2],
-  ['PERIOD', 'P2147483648M', 'MONTHS_RANGE', 1],
-  ['PERIOD', '-P2147483649M', 'MONTHS_RANGE', 2],
-  ['PERIOD', 'P178956970Y8M', 'MONTHS_RANGE', 11],
-  ['PERIOD', 'P178956971Y1M', 'MONTHS_RANGE', 1],
-  ['PERIOD', 'P99999999999999999999Y', 'MONTHS_RANGE', 1],
 ];
 
 function refusal(span: Span, text: string): SpanSyntaxError {
@@ -143,9 +127,6 @@ describe('a text that is not a span of the form', () => {
       'END',
       'TRAILING',
       'EMPTY',
-      'FRACTION_LENGTH',
-      'MAGNITUDE',
-      'MONTHS_RANGE',
     ];
     expect([...new Set(REFUSALS.map((row) => row[2]))].sort()).toEqual([...all].sort());
   });
@@ -187,9 +168,6 @@ describe('a text that is not a span of the form', () => {
     expect(detail('PERIOD', 'P1Y1Y')).toBe(
       "has a designator at index 4 out of order: a period's designators are Y, then M, each at most once",
     );
-    expect(detail('DURATION', 'PT0.0000000000S')).toBe(
-      'has a tenth fractional-second digit at index 13, finer than a nanosecond',
-    );
     expect(detail('DURATION', 'PT1')).toBe("ends at index 3, where 'H', 'M', 'S' or '.' belongs");
     expect(detail('DURATION', 'PT1H5')).toBe("ends at index 5, where 'M', 'S' or '.' belongs");
     expect(detail('DURATION', 'PT1M5')).toBe("ends at index 5, where 'S' or '.' belongs");
@@ -207,12 +185,6 @@ describe('a text that is not a span of the form', () => {
     expect(detail('PERIOD', 'P')).toBe('ends at index 1 with no component');
     expect(detail('DURATION', 'P\uFF11D')).toBe(
       "has a character other than a digit or 'T' at index 1",
-    );
-    expect(refusal('PERIOD', 'P2147483648M').message).toBe(
-      'the text has a component at index 1 that takes the number of months outside -2147483648 to 2147483647',
-    );
-    expect(refusal('DURATION', 'P400000D').message).toBe(
-      'the text has a component at index 1 that takes the magnitude past 9223372036.854775807 seconds, 2^63 - 1 nanoseconds',
     );
   });
 
@@ -332,10 +304,10 @@ describe('a component of more digits than the host holds as a bigint', () => {
     ['PERIOD', `P${LONG}Y`, 'MONTHS_RANGE', 1],
     ['PERIOD', `-P1Y${LONG}M`, 'MONTHS_RANGE', 4],
     ['PERIOD', `P1${'0'.repeat(10)}M`, 'MONTHS_RANGE', 1],
-  ] as const)('is refused as a shorter one is: %s, %#', (span, text, reason, index) => {
+  ] as const)('is refused as a shorter one is: %s, %#', (span, text, limit, index) => {
     holdNoLong();
     const scan = span === 'DURATION' ? scanDuration : scanPeriod;
-    expect(scan(text, true)).toMatchObject({ reason, index });
+    expect(scan(text, true)).toMatchObject({ limit, index });
     expect(scan(text, false)).toBeUndefined();
     expect(asked).toBe(0);
   });

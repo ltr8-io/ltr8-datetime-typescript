@@ -8,6 +8,7 @@ import {
   PeriodConstraintError,
   periodOptionViolations,
   periodParser,
+  SpanLimitError,
   SpanSyntaxError,
   type Duration,
   type DurationConstraint,
@@ -204,9 +205,9 @@ describe('an option of a period parser', () => {
 });
 
 describe('a text a span parser with options reads', () => {
-  it('is a syntax refusal where it is not of the form, whatever the options', () => {
+  it('is a syntax refusal where it is not of the form, and past a limit a limit refusal, whatever the options', () => {
     expect(() => durationParser({ max: HOUR }).parse('P1M')).toThrow(SpanSyntaxError);
-    expect(() => durationParser({ max: HOUR }).parse('P400000D')).toThrow(SpanSyntaxError);
+    expect(() => durationParser({ max: HOUR }).parse('P400000D')).toThrow(SpanLimitError);
     expect(() => periodParser({ max: period(1) }).parse('P1D')).toThrow(SpanSyntaxError);
   });
 

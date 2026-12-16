@@ -200,9 +200,16 @@ Each is easy to break silently; the test that holds it is named.
 - The runtime exports are exactly those `surface.test.ts` lists, in the ES module and in the
   CommonJS build alike (`surface.test.ts`, `scripts/smoke.sh`).
 - **A text is judged for its form from the left, then for its fraction's length, then for its
-  fields' ranges**, so that one text has one refusal (`reason.test.ts`, `span-reason.test.ts`).
-- **A refusal's reason and index are the contract**: UTF-16 units of a string, octets of a
-  `Uint8Array` (`octets.test.ts`, `refusal.test.ts`).
+  fields' ranges**, so that one text has one refusal (`reason.test.ts`, `span-reason.test.ts`,
+  `limit.test.ts`).
+- **A refusal's reason and index, or its limit, bound and index, or its constraint, are the
+  contract**: an index counts UTF-16 units of a string, octets of a `Uint8Array` (`octets.test.ts`,
+  `refusal.test.ts`, `limit.test.ts`).
+- **A limit is its own kind of refusal**, which no option moves: `FRACTION_LENGTH`, `MAGNITUDE` and
+  `MONTHS_RANGE`, the hub README's list, are refused as `DateTimeLimitError` or `SpanLimitError`
+  with the figure as `bound`, and never as syntax. Every refusal of a read is one of
+  `DateTimeParserError` or `SpanParserError`, and no writer's refusal is (`limit.test.ts`,
+  `test/hub/datetime.test.ts`, which reads the list from the README).
 - **A refusal as data is the one the error carries**, of the functions and of a parser alike
   (`refusal.test.ts`).
 - **A time keeps its offset as it is written**, one beyond eighteen hours included, and `-00:00` is
@@ -210,9 +217,10 @@ Each is easy to break silently; the test that holds it is named.
 - **Times and date-times are ordered by the instant, and a time's bound judges its time of day in
   UTC**, whatever the offset (`order.test.ts`, `parser.test.ts`).
 - **A duration is nanoseconds within 2^63 - 1 and a period months within 32 bits**, zero is never
-  negative, and no calendar turns one into the other (`span-reason.test.ts`).
+  negative, and no calendar turns one into the other (`span-reason.test.ts`, `limit.test.ts`).
 - **A span's text of a length the options refuse is refused before any of it is read**, as a
-  constraint and with no value. A length counts code points, a lone surrogate and each maximal
+  constraint whose `bound` is the length it was held to, and with no value; no other constraint has
+  a `bound`. A length counts code points, a lone surrogate and each maximal
   subpart of octets that is not UTF-8 counting one, so that every port refuses the same texts, and
   by default is at most 64. A date, a time and a date-time are as long as their form is
   (`length.test.ts`).
@@ -223,10 +231,11 @@ Each is easy to break silently; the test that holds it is named.
 - **Options no parser can be made with are every violation, in the order a parser judges them**, and
   the first is what the factory throws (`parser.test.ts`, `span-parser.test.ts`).
 - **A refusal holds nothing of the input**, and is safe to log: no message, field or cause of a
-  syntax, constraint or writer's refusal, thrown or answered as data, holds a character or an
-  octet of the text, a field read from it, or the value it names or a writer was given, and none
-  has a cause. A message states the reason and the index, or the option and its value, or a
-  length's limit (`no-input.test.ts`, `refusal-message.test.ts`, `octets.test.ts`).
+  syntax, constraint, limit or writer's refusal, thrown or answered as data, holds a character or
+  an octet of the text, a field read from it, or the value it names or a writer was given, and
+  none has a cause. A message states the reason and the index, or the option and its value, or a
+  length's bound, or a limit, its figure and the index (`no-input.test.ts`,
+  `refusal-message.test.ts`, `octets.test.ts`, `limit.test.ts`).
 - **Every case of the hub's suite runs and passes, skipping none** (`test/hub/datetime.test.ts`).
   The test asserts how many there are. A failing case is a defect of the library or of the case, and
   either is an issue at the hub: neither the reader nor the case is bent to pass.

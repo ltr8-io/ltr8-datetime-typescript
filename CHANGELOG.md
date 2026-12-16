@@ -7,7 +7,7 @@ port; its patch is this port's own.
 
 The first release. It reads and writes the dates and times of RFC 3339, and the durations and
 periods cut from its Appendix A. It depends on `@ltr8/unicode-units`. The length of a span's text,
-which a parser's `minLength` and `maxLength` limit, counts code points.
+which a parser's `minLength` and `maxLength` bound, counts code points.
 
 A refusal holds nothing of the input, and is safe to log (ltr8-io/ltr8-datetime#33). What this
 breaks, against `1.0.0-rc.0`:
@@ -27,10 +27,42 @@ breaks, against `1.0.0-rc.0`:
   `the text continues at index 10, after its form is complete`. The `detail` changes alike.
 - A constraint's message names the option and its value and not the value refused:
   `2025-12-31 is before min 2026-01-01` becomes `the date is before min 2026-01-01`. A length's
-  names the limit: `the text is longer than maxLength, 64 code points`.
+  names the bound: `the text is longer than maxLength, 64 code points`.
 - A writer's refusal, `DateTimeTextError` and `SpanTextError`, names what the form does not write
   and not the value: `the value has no RFC 3339 text: its year is outside 0000 to 9999`.
 
 A caller that matched a message matches the `reason`, `index` or `constraint` instead, which have
 not changed. A caller that shows the text it was refused quotes it itself, with
 `@ltr8/unicode-units`' `quote`.
+
+A limit is its own kind of refusal, beside syntax and a constraint: no option moves it
+(ltr8-io/ltr8-datetime#43). What this breaks, against `1.0.0-rc.0`:
+
+- `FRACTION_LENGTH`, `MAGNITUDE` and `MONTHS_RANGE` are no longer reasons of `DateTimeSyntaxReason`
+  or `SpanSyntaxReason`. A time or a date-time whose fraction has more than nine digits throws a
+  `DateTimeLimitError`, and a duration or a period past one of the three a `SpanLimitError`, each a
+  `RangeError` with `limit`, `bound` and `index`, and no `SyntaxError`. The index is the one the
+  syntax refusal had.
+- The refusal functions and each parser's `refusal` answer the limit as data,
+  `{ limit, bound, index }`: `DateTimeLimitRefusal` joins `TimeRefusal` and `DateTimeRefusal`, and
+  `SpanLimitRefusal` joins `DurationRefusal` and `PeriodRefusal`, told apart by `'limit' in refusal`.
+  `timeRefusal` and `dateTimeRefusal` answer `DateTimeSyntaxRefusal | DateTimeLimitRefusal`.
+- `bound` is `9` of a time's or a date-time's fraction; of a span it is a `bigint`: `9n`,
+  `2n ** 63n - 1n` nanoseconds whatever the duration's sign, and `2n ** 31n - 1n` or `-(2n ** 31n)`
+  by the end of the range a period's months are past.
+- A limit's message states the limit, its figure and its index:
+  `the text has a component at index 1 that takes the magnitude past 9223372036854775807 nanoseconds, 2^63 - 1`.
+
+What it adds:
+
+- `DateTimeParserError`, the union of `DateTimeSyntaxError`, `DateConstraintError`,
+  `TimeConstraintError`, `DateTimeConstraintError` and `DateTimeLimitError`, and `SpanParserError`,
+  of `SpanSyntaxError`, `DurationConstraintError`, `PeriodConstraintError` and `SpanLimitError`,
+  with the guards `isDateTimeParserError` and `isSpanParserError`. A writer's refusal is neither.
+- `bound` on `DurationConstraintError` and `PeriodConstraintError`, and on their refusals as data:
+  the `minLength` or `maxLength` a text was held to, for `MIN_LENGTH` and `MAX_LENGTH`, and absent
+  for every other constraint.
+- The types `DateTimeLimit` and `SpanLimit`.
+
+A minor version may add a kind of refusal, as it may a reason, so a caller that matches every kind
+keeps a default case.

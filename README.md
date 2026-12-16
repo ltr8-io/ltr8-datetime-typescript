@@ -76,7 +76,7 @@ from2026.refusal('2025-12-31'); // { constraint: 'MIN' }
 
 ### How long a text may be
 
-A date, a time and a date-time are as long as their form is. The text of a span has a limit, since a
+A date, a time and a date-time are as long as their form is. The text of a span has a bound, since a
 number in it takes any count of leading zeros:
 
 | What is read | Default | At most | Counted in                               |
@@ -84,7 +84,7 @@ number in it takes any count of leading zeros:
 | A duration   | 64      | 512     | code points of the text as it is written |
 | A period     | 64      | 512     | code points of the text as it is written |
 
-The limits are this library's and no standard's. A code point counts one however many UTF-16 units
+The bounds are this library's and no standard's. A code point counts one however many UTF-16 units
 or octets it takes, and so does a lone surrogate, and each maximal subpart of a `Uint8Array` that is
 not UTF-8. Every value read has a text of 27 code points or fewer. A parser takes a longer text:
 
@@ -92,39 +92,61 @@ not UTF-8. Every value read has a text of 27 code points or fewer. A parser take
 import { durationParser, durationRefusal } from '@ltr8/datetime';
 
 const long = `PT${'0'.repeat(99)}5S`;
-durationRefusal(long); // { constraint: 'MAX_LENGTH' }
+durationRefusal(long); // { constraint: 'MAX_LENGTH', bound: 64 }
 const parser = durationParser({ maxLength: 256 });
 parser.parse(long); // { nanoseconds: 5000000000n }
 ```
 
-A text longer than the greatest limit is for a reader of one's own.
+A text longer than the greatest bound is for a reader of one's own.
 
-A text past the limit is refused before any of it is read, so it may be a span or not. It is refused
+A text past the bound is refused before any of it is read, so it may be a span or not. It is refused
 for the constraint `MAX_LENGTH`: a `DurationConstraintError` or a `PeriodConstraintError`, whose
-message says `the text is longer than maxLength, 64 code points`. A refusal tells it from a
-malformed text: `'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as
-`MIN_LENGTH`. Only a text that is read is limited, and never one that is written.
+`bound` is the `maxLength` it was held to and whose message says
+`the text is longer than maxLength, 64 code points`. A refusal tells it from a malformed text:
+`'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as `MIN_LENGTH`, its
+`bound` the `minLength`. No other constraint has a `bound`. Only a text that is read is held to a
+bound, and never one that is written.
 
 ## What it refuses
 
 The strict form and nothing wider: a date-time has a `T` and an offset, a field has its full width,
-and a day is one its month has in its year. A fraction finer than a nanosecond is refused, and so
-is second `60`, a leap second, which RFC 3339 admits and no value here holds.
+and a day is one its month has in its year. Second `60`, a leap second, which RFC 3339 admits and no
+value here holds, is refused as syntax.
 
-| Error                                                               | When                                                        | Carries           |
-| ------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------- |
-| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`      | the text is not of the form                                 | `reason`, `index` |
-| `DateConstraintError` and one for each other format, a `RangeError` | an option refuses the value, or the length of a span's text | `constraint`      |
-| `DateTimeTextError`, `SpanTextError`, each a `RangeError`           | a value made by the caller has no text, as year 10000       | `reason`          |
+| Error                                                               | When                                                        | Carries                    |
+| ------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------- |
+| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`      | the text is not of the form                                 | `reason`, `index`          |
+| `DateConstraintError` and one for each other format, a `RangeError` | an option refuses the value, or the length of a span's text | `constraint`, `bound?`     |
+| `DateTimeLimitError`, `SpanLimitError`, each a `RangeError`         | the text is of the form and past a limit no option moves    | `limit`, `bound`, `index?` |
+| `DateTimeTextError`, `SpanTextError`, each a `RangeError`           | a value made by the caller has no text, as year 10000       | `reason`                   |
 
-A minor version may add a reason or a constraint; a caller that matches every reason or every
-constraint keeps a default case.
+A limit is the library's own, and the same in every port. Its receiver stores the value another way,
+or reads it with another reader:
+
+| Limit             | Of                              | `bound`                                         | `index`                                         |
+| ----------------- | ------------------------------- | ----------------------------------------------- | ----------------------------------------------- |
+| `FRACTION_LENGTH` | a time, a date-time, a duration | `9`, or `9n` of a duration: a nanosecond        | the tenth digit of the fraction                 |
+| `MAGNITUDE`       | a duration                      | `2n ** 63n - 1n` nanoseconds, whatever its sign | the first digit of the component that passes it |
+| `MONTHS_RANGE`    | a period                        | `2n ** 31n - 1n`, or `-(2n ** 31n)` below zero  | the first digit of the component that passes it |
+
+A span's `bound` is a `bigint`, since a magnitude's figure is past 2^53 - 1. A date meets no limit.
+
+`DateTimeParserError` is the union of every refusal a read of a date, a time or a date-time raises:
+`DateTimeSyntaxError`, `DateConstraintError`, `TimeConstraintError`, `DateTimeConstraintError` and
+`DateTimeLimitError`. `SpanParserError` is that of a duration or a period: `SpanSyntaxError`,
+`DurationConstraintError`, `PeriodConstraintError` and `SpanLimitError`. `isDateTimeParserError(e)` and
+`isSpanParserError(e)` stand for catching either whole, and `instanceof` tells its kinds apart. A
+writer's refusal is neither.
+
+A minor version may add a reason, a constraint, a limit or a kind of refusal; a caller that matches
+every reason, every constraint, every limit or every kind keeps a default case.
 
 A refusal holds nothing of the input, and is safe to log. Its message states the reason and the
 index, as `the text has a month at index 5 outside 01 to 12`, or the option and its value, as
-`the date is before min 2026-01-01`, or the limit a text's length broke. No message, field or cause
-holds a character or an octet of the text, a field read from it, or the value it names or a writer
-was given, and no refusal keeps another error as its cause. A caller that shows its text quotes it
+`the date is before min 2026-01-01`, or the bound a text's length broke, or the limit a text passed
+and its figure. No message, field or cause holds a character or an octet of the text, a field read
+from it, or the value it names or a writer was given, and no refusal keeps another error as its
+cause. A caller that shows its text quotes it
 itself, with `@ltr8/unicode-units`' `quote`.
 
 An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its

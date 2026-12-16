@@ -26,8 +26,8 @@ export interface Lengths {
 /**
  * The option on a text's length that refuses one, in the order they are judged.
  *
- * A minor version may add a constraint;
- * a caller that matches every constraint keeps a default case.
+ * A minor version may add a constraint, or a kind of refusal; a caller that matches every
+ * constraint keeps a default case.
  */
 export type LengthConstraint = 'MIN_LENGTH' | 'MAX_LENGTH';
 
@@ -92,7 +92,15 @@ export function brokenLength(
   return isLongerThanCodePoints(text, maxLength) ? 'MAX_LENGTH' : undefined;
 }
 
-/** The message of a text refused for its length, which states the limit and nothing of the text. */
+/** The length a text refused for `constraint` was held to. */
+export function lengthBound(
+  constraint: LengthConstraint,
+  { minLength, maxLength }: Lengths,
+): number {
+  return constraint === 'MIN_LENGTH' ? (minLength ?? 0) : maxLength;
+}
+
+/** The message of a text refused for its length, which states the bound and nothing of the text. */
 export function lengthRefusal(
   constraint: LengthConstraint,
   { minLength, maxLength }: Lengths,

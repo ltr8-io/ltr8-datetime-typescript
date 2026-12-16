@@ -4,6 +4,7 @@ import {
   dateParser,
   dateRefusal,
   DateTimeConstraintError,
+  DateTimeLimitError,
   dateTimeParser,
   dateTimeRefusal,
   DateTimeSyntaxError,
@@ -23,6 +24,7 @@ import {
   PeriodConstraintError,
   periodParser,
   periodRefusal,
+  SpanLimitError,
   SpanSyntaxError,
   TimeConstraintError,
   timeParser,
@@ -42,8 +44,9 @@ import {
 } from './values.js';
 
 /**
- * A refusal answered as data is the refusal thrown: the same reason, index and detail, or the
- * same constraint, of a string and of its octets, and nothing of a text that is read.
+ * A refusal answered as data is the refusal thrown: the same reason, index and detail, the same
+ * limit, bound and index, or the same constraint and bound, of a string and of its octets, and
+ * nothing of a text that is read.
  */
 
 type Text = string | Uint8Array;
@@ -56,12 +59,20 @@ function thrownBy(read: () => unknown): object | undefined {
     if (e instanceof DateTimeSyntaxError || e instanceof SpanSyntaxError) {
       return { reason: e.reason, index: e.index, detail: e.detail };
     }
+    if (e instanceof DateTimeLimitError || e instanceof SpanLimitError) {
+      return {
+        limit: e.limit,
+        bound: e.bound,
+        ...(e.index === undefined ? {} : { index: e.index }),
+      };
+    }
+    if (e instanceof DurationConstraintError || e instanceof PeriodConstraintError) {
+      return { constraint: e.constraint, ...(e.bound === undefined ? {} : { bound: e.bound }) };
+    }
     if (
       e instanceof DateConstraintError ||
       e instanceof TimeConstraintError ||
-      e instanceof DateTimeConstraintError ||
-      e instanceof DurationConstraintError ||
-      e instanceof PeriodConstraintError
+      e instanceof DateTimeConstraintError
     ) {
       return { constraint: e.constraint };
     }
@@ -306,7 +317,7 @@ describe('the refusal of a text', () => {
     expect(refused).toBeLessThan(7000);
   });
 
-  it('is drawn for every reason of the dates and times, and of the spans', () => {
+  it('is drawn for every reason and limit of the dates and times, and of the spans', () => {
     const reasons = (formats: readonly Format[]): unknown[] => {
       const seen = new Set<unknown>();
       for (const format of formats) {
@@ -314,6 +325,9 @@ describe('the refusal of a text', () => {
           const answered = format.refusal(text);
           if (answered !== undefined && 'reason' in answered) {
             seen.add(answered.reason);
+          }
+          if (answered !== undefined && 'limit' in answered) {
+            seen.add(`the limit ${String(answered.limit)}`);
           }
         }
       }
@@ -326,7 +340,7 @@ describe('the refusal of a text', () => {
         'OFFSET',
         'END',
         'TRAILING',
-        'FRACTION_LENGTH',
+        'the limit FRACTION_LENGTH',
         'MONTH',
         'DAY',
         'HOUR',
@@ -346,9 +360,9 @@ describe('the refusal of a text', () => {
         'END',
         'TRAILING',
         'EMPTY',
-        'FRACTION_LENGTH',
-        'MAGNITUDE',
-        'MONTHS_RANGE',
+        'the limit FRACTION_LENGTH',
+        'the limit MAGNITUDE',
+        'the limit MONTHS_RANGE',
       ].sort(),
     );
   });
@@ -363,10 +377,6 @@ describe('the refusal of a text', () => {
     expect(stated(timeRefusal('10:00:00x'))).toEqual({ reason: 'OFFSET', index: 8 });
     expect(stated(dateRefusal('2026-01'))).toEqual({ reason: 'END', index: 7 });
     expect(stated(dateRefusal('2026-01-01x'))).toEqual({ reason: 'TRAILING', index: 10 });
-    expect(stated(timeRefusal('10:00:00.1234567890Z'))).toEqual({
-      reason: 'FRACTION_LENGTH',
-      index: 18,
-    });
     expect(stated(dateRefusal('2026-13-01'))).toEqual({ reason: 'MONTH', index: 5 });
     expect(stated(dateRefusal('2026-02-30'))).toEqual({ reason: 'DAY', index: 8 });
     expect(stated(timeRefusal('24:00:00Z'))).toEqual({ reason: 'HOUR', index: 0 });
@@ -386,15 +396,6 @@ describe('the refusal of a text', () => {
     expect(stated(durationRefusal('P1'))).toEqual({ reason: 'END', index: 2 });
     expect(stated(durationRefusal('P1W1D'))).toEqual({ reason: 'TRAILING', index: 3 });
     expect(stated(durationRefusal('P'))).toEqual({ reason: 'EMPTY', index: 1 });
-    expect(stated(durationRefusal('PT0.1234567890S'))).toEqual({
-      reason: 'FRACTION_LENGTH',
-      index: 13,
-    });
-    expect(stated(durationRefusal('PT9223372036.854775808S'))).toEqual({
-      reason: 'MAGNITUDE',
-      index: 2,
-    });
-    expect(stated(periodRefusal('P2147483648M'))).toEqual({ reason: 'MONTHS_RANGE', index: 1 });
     expect(stated(periodRefusal('P1D'))).toEqual({ reason: 'COMPONENT', index: 2 });
   });
 

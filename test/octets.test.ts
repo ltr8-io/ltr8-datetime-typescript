@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   dateParser,
   dateRefusal,
+  DateTimeLimitError,
   DateTimeSyntaxError,
   durationParser,
   durationRefusal,
@@ -136,10 +137,14 @@ describe('a text given as its octets', () => {
     const long = new Uint8Array(100_000).fill(0x39);
     long.set(octets('2026-01-01T00:00:00.'), 0);
     long[long.length - 1] = 0x5a;
-    expect(refusal(() => parseDateTime(long))).toMatchObject({
-      reason: 'FRACTION_LENGTH',
-      index: 29,
-    });
+    let thrown: unknown;
+    try {
+      parseDateTime(long);
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(DateTimeLimitError);
+    expect(thrown).toMatchObject({ limit: 'FRACTION_LENGTH', bound: 9, index: 29 });
     expect(refusal(() => parseDate(long))).toMatchObject({ reason: 'TRAILING', index: 10 });
   });
 

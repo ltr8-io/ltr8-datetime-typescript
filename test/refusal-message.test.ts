@@ -6,6 +6,7 @@ import {
   parseDuration,
   parsePeriod,
   parseTime,
+  SpanLimitError,
   SpanSyntaxError,
 } from '../src/index.js';
 
@@ -17,7 +18,11 @@ function messageOf(parse: (text: string) => unknown, text: string): string {
   try {
     parse(text);
   } catch (e) {
-    if (e instanceof DateTimeSyntaxError || e instanceof SpanSyntaxError) {
+    if (
+      e instanceof DateTimeSyntaxError ||
+      e instanceof SpanSyntaxError ||
+      e instanceof SpanLimitError
+    ) {
       return e.message;
     }
     throw e;
@@ -55,7 +60,7 @@ describe('the message of a refusal', () => {
       'the text continues at index 4, after its form is complete',
     );
     expect(messageOf(parseDuration, `P${'9'.repeat(60)}D`)).toBe(
-      'the text has a component at index 1 that takes the magnitude past 9223372036.854775807 seconds, 2^63 - 1 nanoseconds',
+      'the text has a component at index 1 that takes the magnitude past 9223372036854775807 nanoseconds, 2^63 - 1',
     );
     expect(messageOf(parsePeriod, 'P1Y"\\')).toBe(
       'the text has a character other than a digit at index 3',

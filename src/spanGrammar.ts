@@ -4,11 +4,12 @@
  * raises makes its error and which a refusal function returns; and otherwise as undefined, so
  * that the forms that only say whether a text is read build nothing. The form is walked once
  * from the left, each component added to the sum as it is passed, and what the walk found is
- * judged after it in the order `SpanSyntaxReason` states. The sum is a `bigint`, so it is exact
- * wherever it is in range, and a value is built only from a sum that is.
+ * judged after it in the order `SpanSyntaxReason` states, the limits last in the order
+ * `SpanLimit` states. The sum is a `bigint`, so it is exact wherever it is in range, and a value
+ * is built only from a sum that is.
  */
 
-import type { SpanSyntaxReason, SpanSyntaxRefusal } from './errors.js';
+import type { SpanLimit, SpanLimitRefusal, SpanSyntaxReason, SpanSyntaxRefusal } from './errors.js';
 import {
   FEWEST_MONTHS,
   LONGEST_NANOSECONDS,
@@ -45,9 +46,12 @@ const UPPER_W = 0x57;
 const UPPER_Y = 0x59;
 
 /** What a scan answers of a text it refuses: the refusal where it explains, and else nothing. */
-type Refused = SpanSyntaxRefusal | undefined;
+type Refused = SpanSyntaxRefusal | SpanLimitRefusal | undefined;
 
-export function scanDuration(text: string, explain: true): Duration | SpanSyntaxRefusal;
+export function scanDuration(
+  text: string,
+  explain: true,
+): Duration | SpanSyntaxRefusal | SpanLimitRefusal;
 export function scanDuration(text: string, explain: false): Duration | undefined;
 export function scanDuration(text: string, explain: boolean): Duration | Refused {
   const to = text.length;
@@ -157,15 +161,18 @@ export function scanDuration(text: string, explain: boolean): Duration | Refused
     return refused(explain, true, 'EMPTY', to);
   }
   if (fraction >= 0 && isDigit(text.charCodeAt(fraction + NANO_DIGITS))) {
-    return refused(explain, true, 'FRACTION_LENGTH', fraction + NANO_DIGITS);
+    return past(explain, 'FRACTION_LENGTH', BigInt(NANO_DIGITS), fraction + NANO_DIGITS);
   }
   if (pastAt >= 0) {
-    return refused(explain, true, 'MAGNITUDE', pastAt);
+    return past(explain, 'MAGNITUDE', LONGEST_NANOSECONDS, pastAt);
   }
   return Object.freeze({ nanoseconds: negative ? -sum : sum });
 }
 
-export function scanPeriod(text: string, explain: true): Period | SpanSyntaxRefusal;
+export function scanPeriod(
+  text: string,
+  explain: true,
+): Period | SpanSyntaxRefusal | SpanLimitRefusal;
 export function scanPeriod(text: string, explain: false): Period | undefined;
 export function scanPeriod(text: string, explain: boolean): Period | Refused {
   const to = text.length;
@@ -180,7 +187,7 @@ export function scanPeriod(text: string, explain: boolean): Period | Refused {
   }
   i++;
   // The range reaches one further below zero than above it.
-  const limit = BigInt(negative ? -FEWEST_MONTHS : MOST_MONTHS);
+  const most = BigInt(negative ? -FEWEST_MONTHS : MOST_MONTHS);
   let sum = 0n;
   let pastAt = -1;
   let passed = 0;
@@ -208,7 +215,7 @@ export function scanPeriod(text: string, explain: boolean): Period | Refused {
       return refused(explain, false, 'ORDER', i);
     }
     sum += amount(text, start, i) * (rank === 1 ? MONTHS_PER_YEAR : 1n);
-    if (pastAt < 0 && sum > limit) {
+    if (pastAt < 0 && sum > most) {
       pastAt = start;
     }
     passed = rank;
@@ -224,7 +231,7 @@ export function scanPeriod(text: string, explain: boolean): Period | Refused {
     return refused(explain, false, 'EMPTY', to);
   }
   if (pastAt >= 0) {
-    return refused(explain, false, 'MONTHS_RANGE', pastAt);
+    return past(explain, 'MONTHS_RANGE', BigInt(negative ? FEWEST_MONTHS : MOST_MONTHS), pastAt);
   }
   // Zero months under a sign is zero, and not the negative zero a `number` has.
   return Object.freeze({ months: sum === 0n ? 0 : Number(negative ? -sum : sum) });
@@ -277,6 +284,11 @@ function isDigit(c: number): boolean {
   return c >= ZERO && c <= NINE;
 }
 
+/** What is answered of a text past a limit: the limit, its figure and where, where `explain`. */
+function past(explain: boolean, limit: SpanLimit, bound: bigint, index: number): Refused {
+  return explain ? Object.freeze({ limit, bound, index }) : undefined;
+}
+
 function refused(
   explain: boolean,
   duration: boolean,
@@ -318,17 +330,5 @@ function detail(
         : `has a designator at index ${at} out of order: a period's designators are Y, then M, each at most once`;
     case 'EMPTY':
       return `ends at index ${at} with no component`;
-    case 'FRACTION_LENGTH':
-      return `has a tenth fractional-second digit at index ${at}, finer than a nanosecond`;
-    case 'MAGNITUDE':
-      return (
-        `has a component at index ${at} that takes the magnitude past ` +
-        '9223372036.854775807 seconds, 2^63 - 1 nanoseconds'
-      );
-    case 'MONTHS_RANGE':
-      return (
-        `has a component at index ${at} that takes the number of months outside ` +
-        '-2147483648 to 2147483647'
-      );
   }
 }

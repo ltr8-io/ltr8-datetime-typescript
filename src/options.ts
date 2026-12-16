@@ -259,8 +259,8 @@ export function resolvedBounds<T>(bounds: Bounds<T>, kind: Kind<T>): Bounds<T> {
   };
 }
 
-/** The limit a bound sets, which is set where the bound was broken. */
-export function limitOf<T>(bounds: Bounds<T>, bound: Bound): T | undefined {
+/** The value a bound is set to, which is set where the bound was broken. */
+export function boundOf<T>(bounds: Bounds<T>, bound: Bound): T | undefined {
   switch (bound) {
     case 'MIN':
       return bounds.min;
@@ -277,20 +277,20 @@ export function limitOf<T>(bounds: Bounds<T>, bound: Bound): T | undefined {
  * The message of a constraint error: the option broken and its value, the parser's own, and
  * nothing of the value refused, which is named only by what it is, `subject`.
  */
-export function refusal(subject: string, constraint: string, limit: string): string {
+export function refusal(subject: string, constraint: string, figure: string): string {
   switch (constraint) {
     case 'FRACTION_DIGITS':
-      return `the ${subject} is not a whole number of 10^-${limit} seconds, as fractionDigits ${limit} requires`;
+      return `the ${subject} is not a whole number of 10^-${figure} seconds, as fractionDigits ${figure} requires`;
     case 'MIN':
-      return `the ${subject} is before min ${limit}`;
+      return `the ${subject} is before min ${figure}`;
     case 'EXCLUSIVE_MIN':
-      return `the ${subject} is not after exclusiveMin ${limit}`;
+      return `the ${subject} is not after exclusiveMin ${figure}`;
     case 'MAX':
-      return `the ${subject} is after max ${limit}`;
+      return `the ${subject} is after max ${figure}`;
     case 'EXCLUSIVE_MAX':
-      return `the ${subject} is not before exclusiveMax ${limit}`;
+      return `the ${subject} is not before exclusiveMax ${figure}`;
     default:
-      return `the ${subject} is not a multiple of multipleOf ${limit}`;
+      return `the ${subject} is not a multiple of multipleOf ${figure}`;
   }
 }
 

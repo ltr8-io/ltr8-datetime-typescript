@@ -220,10 +220,9 @@ Each is easy to break silently; the test that holds it is named.
   negative, and no calendar turns one into the other (`span-reason.test.ts`, `limit.test.ts`).
 - **A span's text of a length the options refuse is refused before any of it is read**, as a
   constraint whose `bound` is the length it was held to, and with no value; no other constraint has
-  a `bound`. A length counts code points, a lone surrogate and each maximal
-  subpart of octets that is not UTF-8 counting one, so that every port refuses the same texts, and
-  by default is at most 64. A date, a time and a date-time are as long as their form is
-  (`length.test.ts`).
+  a `bound`. A length counts code points, a lone surrogate and each maximal subpart of octets that
+  is not UTF-8 counting one, so that every port refuses the same texts, and by default is at
+  most 64. A date, a time and a date-time are as long as their form is (`length.test.ts`).
 - **A component is judged by its count of significant digits before a `bigint` is made of it**, so
   no text of a span meets the host's own limit (`span-reason.test.ts`, on a stand-in for a host that
   holds little).

@@ -134,9 +134,9 @@ A span's `bound` is a `bigint`, since a magnitude's figure is past 2^53 - 1. A d
 `DateTimeParserError` is the union of every refusal a read of a date, a time or a date-time raises:
 `DateTimeSyntaxError`, `DateConstraintError`, `TimeConstraintError`, `DateTimeConstraintError` and
 `DateTimeLimitError`. `SpanParserError` is that of a duration or a period: `SpanSyntaxError`,
-`DurationConstraintError`, `PeriodConstraintError` and `SpanLimitError`. `isDateTimeParserError(e)` and
-`isSpanParserError(e)` stand for catching either whole, and `instanceof` tells its kinds apart. A
-writer's refusal is neither.
+`DurationConstraintError`, `PeriodConstraintError` and `SpanLimitError`. `isDateTimeParserError(e)`
+and `isSpanParserError(e)` stand for catching either whole, and `instanceof` tells its kinds apart.
+A writer's refusal is neither.
 
 A minor version may add a reason, a constraint, a limit or a kind of refusal; a caller that matches
 every reason, every constraint, every limit or every kind keeps a default case.
@@ -146,8 +146,7 @@ index, as `the text has a month at index 5 outside 01 to 12`, or the option and 
 `the date is before min 2026-01-01`, or the bound a text's length broke, or the limit a text passed
 and its figure. No message, field or cause holds a character or an octet of the text, a field read
 from it, or the value it names or a writer was given, and no refusal keeps another error as its
-cause. A caller that shows its text quotes it
-itself, with `@ltr8/unicode-units`' `quote`.
+cause. A caller that shows its text quotes it itself, with `@ltr8/unicode-units`' `quote`.
 
 An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its
 like answer the same as frozen data and make no error, and `tryParse` and `isValid` throw nothing,

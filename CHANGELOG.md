@@ -45,8 +45,9 @@ A limit is its own kind of refusal, beside syntax and a constraint: no option mo
   syntax refusal had.
 - The refusal functions and each parser's `refusal` answer the limit as data,
   `{ limit, bound, index }`: `DateTimeLimitRefusal` joins `TimeRefusal` and `DateTimeRefusal`, and
-  `SpanLimitRefusal` joins `DurationRefusal` and `PeriodRefusal`, told apart by `'limit' in refusal`.
-  `timeRefusal` and `dateTimeRefusal` answer `DateTimeSyntaxRefusal | DateTimeLimitRefusal`.
+  `SpanLimitRefusal` joins `DurationRefusal` and `PeriodRefusal`, told apart by
+  `'limit' in refusal`. `timeRefusal` and `dateTimeRefusal` answer
+  `DateTimeSyntaxRefusal | DateTimeLimitRefusal`.
 - `bound` is `9` of a time's or a date-time's fraction; of a span it is a `bigint`: `9n`,
   `2n ** 63n - 1n` nanoseconds whatever the duration's sign, and `2n ** 31n - 1n` or `-(2n ** 31n)`
   by the end of the range a period's months are past.

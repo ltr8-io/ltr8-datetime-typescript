@@ -212,8 +212,10 @@ Each is easy to break silently; the test that holds it is named.
   `test/hub/datetime.test.ts`, which reads the list from the README).
 - **A refusal as data is the one the error carries**, of the functions and of a parser alike
   (`refusal.test.ts`).
-- **A time keeps its offset as it is written**, one beyond eighteen hours included, and `-00:00` is
-  told from `Z` and equal to it in time (`unknown-offset.test.ts`, `text.test.ts`).
+- **A time keeps its offset as it is written**, one beyond eighteen hours included, and an offset
+  of zero is the unknown local offset or a known 0 as the reading of `Z` says, `rfc9557` by default
+  and `rfc3339` as an option of a parser and a writer; the two are equal in time
+  (`unknown-offset.test.ts`, `text.test.ts`).
 - **Times and date-times are ordered by the instant, and a time's bound judges its time of day in
   UTC**, whatever the offset (`order.test.ts`, `parser.test.ts`).
 - **A duration is nanoseconds within 2^63 - 1 and a period months within 32 bits**, zero is never

@@ -20,6 +20,7 @@ import {
   requireText,
   scanned,
   resolvedBounds,
+  zReadingOutOfRange,
   type Kind,
   type OptionViolation,
 } from './options.js';
@@ -30,7 +31,10 @@ import {
   nanoOfSecond,
   required,
   timeCopy,
+  zReadingOf,
   type OffsetDateTime,
+  type OffsetTextOptions,
+  type ZReading,
 } from './values.js';
 
 /**
@@ -52,12 +56,18 @@ export interface DateTimeOptions {
    * the half-second.
    */
   readonly fractionDigits?: number;
+  /**
+   * What `Z`, `z`, `+00:00` and `-00:00` are read as ({@link ZReading}): `rfc9557` where it is
+   * absent, as `parseDateTime` reads them. It is no constraint, and refuses no text.
+   */
+  readonly zReading?: ZReading;
 }
 
 /**
- * Reads a date-time as `parseDateTime` does and judges it against its options: `fractionDigits`,
- * then its lower bound, `min` or `exclusiveMin`, then its upper, `max` or `exclusiveMax`.
- * Frozen, and its functions are called with or without it as `this`.
+ * Reads a date-time as `parseDateTime` does, an offset of zero under its `zReading`, and judges it
+ * against its options: `fractionDigits`, then its lower bound, `min` or `exclusiveMin`, then its
+ * upper, `max` or `exclusiveMax`. Frozen, and its functions are called with or without it as
+ * `this`.
  */
 export interface DateTimeParser {
   /**
@@ -109,7 +119,10 @@ const DATE_TIME: Kind<OffsetDateTime> = {
 
 /**
  * Reads a date-time from its text, RFC 3339's `date-time`: a date as `parseDate` reads it, a `T`
- * or a `t`, and a time as `parseTime` reads it, its offset required and kept as it is written.
+ * or a `t`, and a time as `parseTime` reads it, its offset required and kept as it is written, and
+ * an offset of zero read as RFC 9557 section 2.2 reads it: `Z`, `z` and `-00:00` the unknown local
+ * offset, and `+00:00` a known 0. A parser with the `zReading` `rfc3339` reads them as RFC 3339
+ * was first written ({@link ZReading}).
  * The separator is a `T` in either case and nothing else: RFC 3339 section 5.6 lets an
  * application that reads the format choose to take a space in its place, and this one does not.
  *
@@ -166,17 +179,20 @@ export function dateTimeRefusal(
 }
 
 /**
- * The date-time as RFC 3339's `date-time`, which `parseDateTime` reads to the same date-time:
- * the date, an uppercase `T`, and the time as `timeText` writes it.
+ * The date-time as RFC 3339's `date-time`, which a parser of the same `zReading` reads to the same
+ * date-time: the date, an uppercase `T`, and the time as `timeText` writes it under the same
+ * `options`, an offset of zero as their `zReading` writes it, `rfc9557` where it is absent.
  *
  * @throws DateTimeTextError if its year is an integer outside 0 to 9999, reason `YEAR`
  * @throws RangeError if a field of it is otherwise out of its range, an offset that is not a
- *   whole number of minutes among them
- * @throws TypeError if `dateTime` is not a date-time by its types
+ *   whole number of minutes among them, or if `zReading` is a string that names no reading
+ * @throws TypeError if `dateTime` is not a date-time by its types, `options` is not an object, or
+ *   `zReading` is neither absent nor a string
  */
-export function dateTimeText(dateTime: OffsetDateTime): string {
+export function dateTimeText(dateTime: OffsetDateTime, options: OffsetTextOptions = {}): string {
   requireDateTimeText(dateTime, 'dateTime');
-  return writeDateTime(dateTime);
+  requireOptions(options);
+  return writeDateTime(dateTime, zReadingOf(options.zReading));
 }
 
 function violationsOf(options: DateTimeOptions): OptionViolation<keyof DateTimeOptions>[] {
@@ -185,6 +201,7 @@ function violationsOf(options: DateTimeOptions): OptionViolation<keyof DateTimeO
     ...boundsOutOfRange(options, DATE_TIME),
     ...boundConflicts(options, DATE_TIME),
     ...fractionDigitsOutOfRange(options.fractionDigits),
+    ...zReadingOutOfRange(options.zReading),
   ];
 }
 
@@ -193,12 +210,12 @@ function violationsOf(options: DateTimeOptions): OptionViolation<keyof DateTimeO
  * first each bound that is not a date-time, in the order `min`, `exclusiveMin`, `max`,
  * `exclusiveMax`; then the bounds that conflict, both forms of the lower side, both of the
  * upper, then a range left empty in the order of the instant; then `fractionDigits` out of its
- * range.
+ * range; then `zReading` naming no reading.
  *
  * Each violation is frozen.
  *
- * @throws TypeError if `options` is not an object, a bound is not a date-time by its types, or
- *   `fractionDigits` is not a number
+ * @throws TypeError if `options` is not an object, a bound is not a date-time by its types,
+ *   `fractionDigits` is not a number, or `zReading` is not a string
  */
 export function dateTimeOptionViolations(
   options: DateTimeOptions,
@@ -208,32 +225,43 @@ export function dateTimeOptionViolations(
 
 /**
  * Makes a parser that admits only the date-times within the bounds and on the fraction grid
- * given. With no option set it admits every date-time, as `parseDateTime` does.
+ * given, and reads an offset of zero under the `zReading` given. With no option set it reads and
+ * admits every date-time as `parseDateTime` does.
  *
  * @throws RangeError at the first of the violations `dateTimeOptionViolations` answers
- * @throws TypeError if `options` is not an object, a bound is not a date-time by its types, or
- *   `fractionDigits` is not a number
+ * @throws TypeError if `options` is not an object, a bound is not a date-time by its types,
+ *   `fractionDigits` is not a number, or `zReading` is not a string
  */
 export function dateTimeParser(options: DateTimeOptions = {}): DateTimeParser {
   requireNone(violationsOf(options));
   const bounds = resolvedBounds(options, DATE_TIME);
   const fractionDigits = options.fractionDigits;
   const step = fractionStep(fractionDigits);
+  const zReading = options.zReading;
+  const reading = zReadingOf(zReading);
   const resolved: DateTimeOptions = Object.freeze({
     ...bounds,
     ...(fractionDigits === undefined ? {} : { fractionDigits }),
+    ...(zReading === undefined ? {} : { zReading }),
   });
+  const scan = (
+    text: string | Uint8Array,
+  ): OffsetDateTime | DateTimeSyntaxRefusal | DateTimeLimitRefusal =>
+    scanDateTime(requireText(text), true, reading);
   const judge = (dateTime: OffsetDateTime): DateTimeConstraint | undefined =>
     nanoOfSecond(dateTime) % step !== 0
       ? 'FRACTION_DIGITS'
       : brokenBound(dateTime, bounds, dateTimeOrder);
   const tryParse = (text: string | Uint8Array): OffsetDateTime | undefined => {
-    const dateTime = tryParseDateTime(text);
+    const dateTime = scanned(text, (read) => scanDateTime(read, false, reading));
     return dateTime === undefined || judge(dateTime) !== undefined ? undefined : dateTime;
   };
   return Object.freeze({
     parse: (text: string | Uint8Array): OffsetDateTime => {
-      const dateTime = parseDateTime(text);
+      const dateTime = scan(text);
+      if ('reason' in dateTime || 'limit' in dateTime) {
+        throw dateTimeReadError(dateTime);
+      }
       const broken = judge(dateTime);
       if (broken !== undefined) {
         const value = broken === 'FRACTION_DIGITS' ? undefined : boundOf(bounds, broken);
@@ -242,7 +270,7 @@ export function dateTimeParser(options: DateTimeOptions = {}): DateTimeParser {
           refusal(
             'date-time',
             broken,
-            value === undefined ? String(fractionDigits) : writeDateTime(value),
+            value === undefined ? String(fractionDigits) : writeDateTime(value, reading),
           ),
         );
       }
@@ -251,7 +279,7 @@ export function dateTimeParser(options: DateTimeOptions = {}): DateTimeParser {
     tryParse,
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): DateTimeRefusal | undefined => {
-      const dateTime = scanDateTime(requireText(text), true);
+      const dateTime = scan(text);
       if ('reason' in dateTime || 'limit' in dateTime) {
         return dateTime;
       }

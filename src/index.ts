@@ -26,8 +26,10 @@ export {
   type EpochInstant,
   type OffsetDateTime,
   type OffsetTime,
+  type OffsetTextOptions,
   type Period,
   type PlainDate,
+  type ZReading,
 } from './values.js';
 
 // A date.

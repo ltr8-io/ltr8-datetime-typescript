@@ -44,13 +44,65 @@ export interface OffsetTime {
    */
   readonly offsetMinutes: number;
   /**
-   * True where the offset is RFC 3339 section 4.3's unknown local offset, which is written
-   * `-00:00`: the time is in UTC, and the offset of the place it was written in is not known.
-   * `offsetMinutes` is then 0. A time read from `-00:00` holds it, and a time read from any other
-   * offset, `Z` and `+00:00` among them, has no such field; in a value a caller makes, absent is
-   * false. It is no part of the order of two times, nor of an instant.
+   * True where the offset is the unknown local offset: the time is known in UTC, and the offset of
+   * the place it was written in is not. `offsetMinutes` is then 0. Which texts are read to it is
+   * the reading of `Z` ({@link ZReading}): `Z`, `z` and `-00:00` by default, as RFC 9557 reads
+   * them, and `-00:00` alone as RFC 3339 was first written. A time read from a known offset, 0
+   * included, has no such field; in a value a caller makes, absent is false. It is no part of the
+   * order of two times, nor of an instant.
    */
   readonly unknownOffset?: boolean;
+}
+
+/**
+ * What an offset of zero means, read and written: a parser of a time or a date-time takes it, and
+ * so does the writer of each. The value does not keep it, so a caller that reads under one and
+ * writes under the other changes what the text says.
+ *
+ * - `rfc9557`, the default: RFC 9557 section 2.2's revision of RFC 3339 section 4.3. `Z`, `z` and
+ *   `-00:00` are the unknown local offset, and `+00:00` is a known 0. The unknown offset is written
+ *   `Z`, and a known 0 `+00:00`.
+ * - `rfc3339`: RFC 3339 section 4.3 as first written. `Z`, `z` and `+00:00` are a known 0, and
+ *   `-00:00` the unknown local offset. A known 0 is written `Z`, and the unknown offset `-00:00`.
+ *
+ * Every other offset is read and written as `+hh:mm` or `-hh:mm` under both. No reading refuses a
+ * text, and none changes an instant or an order.
+ */
+export type ZReading = 'rfc9557' | 'rfc3339';
+
+/** The options of the writer of a time and of a date-time. */
+export interface OffsetTextOptions {
+  /** What an offset of zero is written as: `rfc9557` where it is absent. */
+  readonly zReading?: ZReading;
+}
+
+/**
+ * The reading `zReading` names, `rfc9557` where it is absent.
+ *
+ * @throws TypeError if it is neither absent nor a string
+ * @throws RangeError if it is a string that names no reading
+ */
+export function zReadingOf(zReading: unknown): ZReading {
+  if (zReading === undefined) {
+    return 'rfc9557';
+  }
+  if (typeof zReading !== 'string') {
+    throw new TypeError('zReading must be a string');
+  }
+  if (!isZReading(zReading)) {
+    throw new RangeError(zReadingFault());
+  }
+  return zReading;
+}
+
+/** Whether `zReading` names a reading of `Z`. */
+export function isZReading(zReading: string): zReading is ZReading {
+  return zReading === 'rfc9557' || zReading === 'rfc3339';
+}
+
+/** Why a string names no reading of `Z`. */
+export function zReadingFault(): string {
+  return 'zReading is neither rfc9557 nor rfc3339';
 }
 
 /**

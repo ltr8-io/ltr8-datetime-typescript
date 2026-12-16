@@ -17,6 +17,7 @@ import {
   type OffsetTime,
   type Period,
   type PlainDate,
+  type ZReading,
 } from './values.js';
 
 const NANO_DIGITS = 9;
@@ -112,13 +113,15 @@ export function writeDate(date: PlainDate): string {
   return `${padded(date.year, 4)}-${padded(date.month, 2)}-${padded(date.day, 2)}`;
 }
 
-export function writeTime(time: OffsetTime): string {
+export function writeTime(time: OffsetTime, reading: ZReading = 'rfc9557'): string {
   const clock = `${padded(time.hour, 2)}:${padded(time.minute, 2)}:${padded(time.second, 2)}`;
-  return clock + fraction(nanoOfSecond(time)) + offset(time.offsetMinutes, time.unknownOffset);
+  return (
+    clock + fraction(nanoOfSecond(time)) + offset(time.offsetMinutes, time.unknownOffset, reading)
+  );
 }
 
-export function writeDateTime(dateTime: OffsetDateTime): string {
-  return `${writeDate(dateTime)}T${writeTime(dateTime)}`;
+export function writeDateTime(dateTime: OffsetDateTime, reading: ZReading = 'rfc9557'): string {
+  return `${writeDate(dateTime)}T${writeTime(dateTime, reading)}`;
 }
 
 export function writeDuration(duration: Duration): string {
@@ -180,12 +183,16 @@ function fraction(nano: number): string {
 }
 
 /**
- * An offset of zero is `Z`, and `-00:00` where it is RFC 3339 section 4.3's unknown local
- * offset.
+ * An offset of zero as `reading` writes it ({@link ZReading}): under `rfc9557` the unknown local
+ * offset is `Z` and a known 0 `+00:00`, and under `rfc3339` a known 0 is `Z` and the unknown
+ * offset `-00:00`.
  */
-function offset(minutes: number, unknown: boolean | undefined): string {
+function offset(minutes: number, unknown: boolean | undefined, reading: ZReading): string {
   if (minutes === 0) {
-    return unknown === true ? '-00:00' : 'Z';
+    if (unknown === true) {
+      return reading === 'rfc9557' ? 'Z' : '-00:00';
+    }
+    return reading === 'rfc9557' ? '+00:00' : 'Z';
   }
   const magnitude = Math.abs(minutes);
   const sign = minutes < 0 ? '-' : '+';

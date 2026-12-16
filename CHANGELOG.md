@@ -65,5 +65,24 @@ What it adds:
   for every other constraint.
 - The types `DateTimeLimit` and `SpanLimit`.
 
+An offset of zero is read as RFC 9557 reads it, and RFC 3339's first reading is an option
+(ltr8-io/ltr8-datetime#24). What this breaks, against `1.0.0-rc.0`:
+
+- `Z` and `z` read as the unknown local offset, `unknownOffset: true`, as `-00:00` does; `+00:00`
+  alone reads as a known 0. They read as a known 0 before, and `-00:00` alone as unknown.
+- `timeText` and `dateTimeText` write the unknown offset `Z` and a known 0 `+00:00`. They wrote a
+  known 0 `Z` and the unknown offset `-00:00`. A value read and written gives back the meaning of
+  its text, so `-00:00` is now written `Z`, and `+00:00` written `+00:00`.
+
+What it adds:
+
+- `zReading`, `'rfc9557'` or `'rfc3339'`, an option of `TimeOptions` and `DateTimeOptions`, and of
+  the writers' new second argument, `timeText(time, { zReading })` and
+  `dateTimeText(dateTime, { zReading })`. `rfc9557` is the default; `rfc3339` reads `Z`, `z` and
+  `+00:00` as a known 0 and writes it `Z`, and the unknown offset `-00:00`, as before. A reading the
+  library does not know is an `OUT_OF_RANGE` violation of `zReading`, and a `RangeError` of a
+  writer.
+- The types `ZReading` and `OffsetTextOptions`.
+
 A minor version may add a kind of refusal, as it may a reason, so a caller that matches every kind
 keeps a default case.

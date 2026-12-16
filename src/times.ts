@@ -20,6 +20,7 @@ import {
   requireText,
   scanned,
   resolvedBounds,
+  zReadingOutOfRange,
   type Kind,
   type OptionViolation,
 } from './options.js';
@@ -30,7 +31,11 @@ import {
   timeCopy,
   timeFault,
   timeOrder,
+  zReadingOf,
+  zReadingShown,
+  type OffsetTextOptions,
   type OffsetTime,
+  type ZReading,
 } from './values.js';
 
 /**
@@ -52,12 +57,17 @@ export interface TimeOptions {
    * half-second.
    */
   readonly fractionDigits?: number;
+  /**
+   * What `Z`, `z`, `+00:00` and `-00:00` are read as ({@link ZReading}): `rfc9557` where it is
+   * absent, as `parseTime` reads them. It is no constraint, and refuses no text.
+   */
+  readonly zReading?: ZReading;
 }
 
 /**
- * Reads a time as `parseTime` does and judges it against its options: `fractionDigits`, then its
- * lower bound, `min` or `exclusiveMin`, then its upper, `max` or `exclusiveMax`. Frozen, and its
- * functions are called with or without it as `this`.
+ * Reads a time as `parseTime` does, an offset of zero under its `zReading`, and judges it against
+ * its options: `fractionDigits`, then its lower bound, `min` or `exclusiveMin`, then its upper,
+ * `max` or `exclusiveMax`. Frozen, and its functions are called with or without it as `this`.
  */
 export interface TimeParser {
   /**
@@ -103,10 +113,12 @@ const TIME: Kind<OffsetTime> = {
 
 /**
  * Reads a time from its text, RFC 3339's `full-time`: `HH:MM:SS`, an optional fraction of a
- * second of one to nine digits after a `.`, and an offset, `Z` or `z` for UTC, or `+HH:MM` or
- * `-HH:MM`, its hour `00` to `23` and its minute `00` to `59`. The offset is required, and is
- * kept as it is written, to `23:59` either way; `-00:00`, which RFC 3339 section 4.3 keeps for
- * a time whose local offset is unknown, is an offset of 0 with `unknownOffset` set.
+ * second of one to nine digits after a `.`, and an offset, `Z` or `z`, or `+HH:MM` or `-HH:MM`,
+ * its hour `00` to `23` and its minute `00` to `59`. The offset is required, and is kept as it is
+ * written, to `23:59` either way. An offset of zero is read as RFC 9557 section 2.2 reads it, the
+ * `rfc9557` {@link ZReading}: `Z`, `z` and `-00:00` are the unknown local offset, an offset of 0
+ * with `unknownOffset` set, and `+00:00` is a known 0. A parser with the `zReading` `rfc3339`
+ * reads them as RFC 3339 was first written.
  *
  * Two of the times RFC 3339 admits are refused, so that the refusal is never mistaken for one of
  * the form: a leap second, second `60`, which is no time of day on 00:00:00 to 24:00:00 and no
@@ -164,26 +176,34 @@ export function timeRefusal(
 }
 
 /**
- * The time as RFC 3339's `full-time`, which `parseTime` reads to the same time: the seconds
- * always written, a fraction in the fewest digits that state it (`12:00:00.5`, never
- * `12:00:00.500`) and none for a whole second, an offset of zero written `Z`, and the unknown
- * local offset `-00:00`.
+ * The time as RFC 3339's `full-time`, which a parser of the same `zReading` reads to the same
+ * time: the seconds always written, a fraction in the fewest digits that state it (`12:00:00.5`,
+ * never `12:00:00.500`) and none for a whole second, and an offset of zero as the `zReading` of
+ * `options` writes it ({@link ZReading}). Under `rfc9557`, where it is absent, the unknown local
+ * offset is written `Z` and a known 0 `+00:00`; under `rfc3339` a known 0 is `Z` and the unknown
+ * offset `-00:00`.
  *
  * @throws RangeError if a field of it is out of its range, an offset that is not a whole number
- *   of minutes among them
- * @throws TypeError if `time` is not a time by its types
+ *   of minutes among them, or if `zReading` is a string that names no reading
+ * @throws TypeError if `time` is not a time by its types, `options` is not an object, or
+ *   `zReading` is neither absent nor a string
  */
-export function timeText(time: OffsetTime): string {
+export function timeText(time: OffsetTime, options: OffsetTextOptions = {}): string {
   requireTimeText(time, 'time');
-  return writeTime(time);
+  requireOptions(options);
+  return writeTime(time, zReadingOf(options.zReading));
 }
 
 function violationsOf(options: TimeOptions): OptionViolation<keyof TimeOptions>[] {
   requireOptions(options);
   return [
     ...boundsOutOfRange(options, TIME),
-    ...boundConflicts(options, TIME),
+    ...boundConflicts(options, {
+      ...TIME,
+      text: (value) => writeTime(value, zReadingShown(options.zReading)),
+    }),
     ...fractionDigitsOutOfRange(options.fractionDigits),
+    ...zReadingOutOfRange(options.zReading),
   ];
 }
 
@@ -191,12 +211,13 @@ function violationsOf(options: TimeOptions): OptionViolation<keyof TimeOptions>[
  * Every option of `options` that no time parser can be built with, none where one can: first
  * each bound that is not a time, in the order `min`, `exclusiveMin`, `max`, `exclusiveMax`;
  * then the bounds that conflict, both forms of the lower side, both of the upper, then a range
- * left empty in the order of the time of day in UTC; then `fractionDigits` out of its range.
+ * left empty in the order of the time of day in UTC; then `fractionDigits` out of its range;
+ * then `zReading` naming no reading.
  *
  * Each violation is frozen.
  *
- * @throws TypeError if `options` is not an object, a bound is not a time by its types, or
- *   `fractionDigits` is not a number
+ * @throws TypeError if `options` is not an object, a bound is not a time by its types,
+ *   `fractionDigits` is not a number, or `zReading` is not a string
  */
 export function timeOptionViolations(
   options: TimeOptions,
@@ -205,37 +226,52 @@ export function timeOptionViolations(
 }
 
 /**
- * Makes a parser that admits only the times within the bounds and on the fraction grid given.
- * With no option set it admits every time, as `parseTime` does.
+ * Makes a parser that admits only the times within the bounds and on the fraction grid given, and
+ * reads an offset of zero under the `zReading` given. With no option set it reads and admits every
+ * time as `parseTime` does.
  *
  * @throws RangeError at the first of the violations `timeOptionViolations` answers
- * @throws TypeError if `options` is not an object, a bound is not a time by its types, or
- *   `fractionDigits` is not a number
+ * @throws TypeError if `options` is not an object, a bound is not a time by its types,
+ *   `fractionDigits` is not a number, or `zReading` is not a string
  */
 export function timeParser(options: TimeOptions = {}): TimeParser {
   requireNone(violationsOf(options));
   const bounds = resolvedBounds(options, TIME);
   const fractionDigits = options.fractionDigits;
   const step = fractionStep(fractionDigits);
+  const zReading = options.zReading;
+  const reading = zReadingOf(zReading);
   const resolved: TimeOptions = Object.freeze({
     ...bounds,
     ...(fractionDigits === undefined ? {} : { fractionDigits }),
+    ...(zReading === undefined ? {} : { zReading }),
   });
+  const scan = (
+    text: string | Uint8Array,
+  ): OffsetTime | DateTimeSyntaxRefusal | DateTimeLimitRefusal =>
+    scanTime(requireText(text), true, reading);
   const judge = (time: OffsetTime): TimeConstraint | undefined =>
     nanoOfSecond(time) % step !== 0 ? 'FRACTION_DIGITS' : brokenBound(time, bounds, timeOrder);
   const tryParse = (text: string | Uint8Array): OffsetTime | undefined => {
-    const time = tryParseTime(text);
+    const time = scanned(text, (read) => scanTime(read, false, reading));
     return time === undefined || judge(time) !== undefined ? undefined : time;
   };
   return Object.freeze({
     parse: (text: string | Uint8Array): OffsetTime => {
-      const time = parseTime(text);
+      const time = scan(text);
+      if ('reason' in time || 'limit' in time) {
+        throw dateTimeReadError(time);
+      }
       const broken = judge(time);
       if (broken !== undefined) {
         const value = broken === 'FRACTION_DIGITS' ? undefined : boundOf(bounds, broken);
         throw new TimeConstraintError(
           broken,
-          refusal('time', broken, value === undefined ? String(fractionDigits) : writeTime(value)),
+          refusal(
+            'time',
+            broken,
+            value === undefined ? String(fractionDigits) : writeTime(value, reading),
+          ),
         );
       }
       return time;
@@ -243,7 +279,7 @@ export function timeParser(options: TimeOptions = {}): TimeParser {
     tryParse,
     isValid: (text: string | Uint8Array): boolean => tryParse(text) !== undefined,
     refusal: (text: string | Uint8Array): TimeRefusal | undefined => {
-      const time = scanTime(requireText(text), true);
+      const time = scan(text);
       if ('reason' in time || 'limit' in time) {
         return time;
       }

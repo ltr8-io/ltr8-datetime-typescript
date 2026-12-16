@@ -12,7 +12,13 @@ import type {
   DateTimeSyntaxReason,
   DateTimeSyntaxRefusal,
 } from './errors.js';
-import { lengthOfMonth, type OffsetDateTime, type OffsetTime, type PlainDate } from './values.js';
+import {
+  lengthOfMonth,
+  type OffsetDateTime,
+  type OffsetTime,
+  type PlainDate,
+  type ZReading,
+} from './values.js';
 
 /** What a scan answers of a text it refuses: the refusal where it explains, and else nothing. */
 type Refused = DateTimeSyntaxRefusal | undefined;
@@ -61,11 +67,13 @@ export function scanDate(text: string, explain: boolean): PlainDate | Refused {
 export function scanTime(
   text: string,
   explain: true,
+  reading?: ZReading,
 ): OffsetTime | DateTimeSyntaxRefusal | DateTimeLimitRefusal;
-export function scanTime(text: string, explain: false): OffsetTime | undefined;
+export function scanTime(text: string, explain: false, reading?: ZReading): OffsetTime | undefined;
 export function scanTime(
   text: string,
   explain: boolean,
+  reading: ZReading = 'rfc9557',
 ): OffsetTime | Refused | DateTimeLimitRefusal {
   const offset = timeForm(text, 0, explain);
   if (typeof offset !== 'number') {
@@ -78,17 +86,23 @@ export function scanTime(
   if (fault !== undefined) {
     return refusedAt(explain, fault, timeFaultIndex(fault, 0, offset));
   }
-  return Object.freeze(timeFields(text, 0, offset));
+  return Object.freeze(timeFields(text, 0, offset, reading));
 }
 
 export function scanDateTime(
   text: string,
   explain: true,
+  reading?: ZReading,
 ): OffsetDateTime | DateTimeSyntaxRefusal | DateTimeLimitRefusal;
-export function scanDateTime(text: string, explain: false): OffsetDateTime | undefined;
+export function scanDateTime(
+  text: string,
+  explain: false,
+  reading?: ZReading,
+): OffsetDateTime | undefined;
 export function scanDateTime(
   text: string,
   explain: boolean,
+  reading: ZReading = 'rfc9557',
 ): OffsetDateTime | Refused | DateTimeLimitRefusal {
   const separator = form(text, 0, DATE, explain);
   if (typeof separator !== 'number') {
@@ -117,7 +131,7 @@ export function scanDateTime(
   if (inTime !== undefined) {
     return refusedAt(explain, inTime, timeFaultIndex(inTime, at, offset));
   }
-  return Object.freeze({ ...dateFields(text), ...timeFields(text, at, offset) });
+  return Object.freeze({ ...dateFields(text), ...timeFields(text, at, offset, reading) });
 }
 
 /** The index after `shape` matched at `at`, or what is answered of a text it does not match. */
@@ -248,7 +262,7 @@ function dateFields(text: string): PlainDate {
   return { year: number(text, 0, 4), month: number(text, 5, 2), day: number(text, 8, 2) };
 }
 
-function timeFields(text: string, at: number, offset: number): OffsetTime {
+function timeFields(text: string, at: number, offset: number, reading: ZReading): OffsetTime {
   let nano = 0;
   let digits = 0;
   for (let i = at + FRACTION; i < offset; i++, digits++) {
@@ -264,26 +278,32 @@ function timeFields(text: string, at: number, offset: number): OffsetTime {
     millisecond: Math.trunc(nano / 1_000_000),
     microsecond: Math.trunc(nano / 1_000) % 1_000,
     nanosecond: nano % 1_000,
-    ...offsetFields(text, offset),
+    ...offsetFields(text, offset, reading),
   };
 }
 
+const UNKNOWN_OFFSET = { offsetMinutes: 0, unknownOffset: true } as const;
+const KNOWN_ZERO = { offsetMinutes: 0 } as const;
+
 /**
- * East of UTC is positive, and the offset is as it is written, to `23:59` either way. `-00:00`,
- * which RFC 3339 section 4.3 keeps for a time whose local offset is unknown, is 0 as `Z` is, not
- * the negative zero its sign would make of it, and is told from `Z` by `unknownOffset`.
+ * East of UTC is positive, and the offset is as it is written, to `23:59` either way. An offset of
+ * zero is 0, never the negative zero `-00:00`'s sign would make of it, and is the unknown local
+ * offset or a known 0 as `reading` says ({@link ZReading}): `-00:00` is the unknown offset under
+ * both, `+00:00` a known 0 under both, and `Z` the one under `rfc9557` and the other under
+ * `rfc3339`.
  */
 function offsetFields(
   text: string,
   offset: number,
+  reading: ZReading,
 ): { readonly offsetMinutes: number; readonly unknownOffset?: boolean } {
   const sign = text.charCodeAt(offset);
   if (sign === UPPER_Z || sign === LOWER_Z) {
-    return { offsetMinutes: 0 };
+    return reading === 'rfc9557' ? UNKNOWN_OFFSET : KNOWN_ZERO;
   }
   const minutes = number(text, offset + 1, 2) * 60 + number(text, offset + 4, 2);
   if (minutes === 0) {
-    return sign === MINUS ? { offsetMinutes: 0, unknownOffset: true } : { offsetMinutes: 0 };
+    return sign === MINUS ? UNKNOWN_OFFSET : KNOWN_ZERO;
   }
   return { offsetMinutes: sign === MINUS ? -minutes : minutes };
 }

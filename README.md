@@ -32,6 +32,8 @@ import {
   parseDuration,
   parsePeriod,
   parseTime,
+  timeParser,
+  timeText,
   tryParseDate,
 } from '@ltr8/datetime';
 
@@ -62,9 +64,28 @@ after it. A read takes a string, or the octets of one as a `Uint8Array`.
 | a duration  | `Duration`       | a signed count of nanoseconds, a `bigint`: an exact length of time |
 | a period    | `Period`         | a signed count of months, which have no fixed length               |
 
-A value is frozen plain data. A time keeps its offset as it is written, and `-00:00`, the offset
-RFC 3339 gives a time whose local offset is unknown, reads with `unknownOffset: true` and is
-written back so. Nothing reads a clock or a time zone, and nothing adds a span to a date.
+A value is frozen plain data. A time keeps its offset as it is written. An offset of zero is the
+unknown local offset, `unknownOffset: true`, or a known 0, as the reading of `Z` says, an option
+of a time's and a date-time's parser and writer:
+
+| `zReading`             | `Z`, `z`           | `+00:00`  | `-00:00`           | The unknown offset written | A known 0 written |
+| ---------------------- | ------------------ | --------- | ------------------ | -------------------------- | ----------------- |
+| `rfc9557`, the default | the unknown offset | a known 0 | the unknown offset | `Z`                        | `+00:00`          |
+| `rfc3339`              | a known 0          | a known 0 | the unknown offset | `-00:00`                   | `Z`               |
+
+RFC 9557 section 2.2 revises RFC 3339 section 4.3 so that `Z` says the time is known in UTC and the
+local offset is not; `rfc3339` reads it as first written. The value does not keep the reading, so a
+caller writes under the one it read under:
+
+```ts
+parseTime('10:15:30Z'); // { …, offsetMinutes: 0, unknownOffset: true }
+timeText(parseTime('10:15:30+00:00')); // '10:15:30+00:00'
+const rfc3339 = timeParser({ zReading: 'rfc3339' });
+timeText(rfc3339.parse('10:15:30Z'), { zReading: 'rfc3339' }); // '10:15:30Z'
+```
+
+No reading refuses a text or moves an instant, an order or a bound. Nothing reads a clock or a time
+zone, and nothing adds a span to a date.
 
 A parser holds a value to bounds, to a number of fraction digits, or to a step:
 

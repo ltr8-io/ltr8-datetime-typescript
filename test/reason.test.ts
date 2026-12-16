@@ -218,14 +218,15 @@ describe('a text of the form', () => {
     expect(parseDate('2000-02-29')).toEqual(date(2000, 2, 29));
     expect(parseDate('2024-02-29')).toEqual(date(2024, 2, 29));
     expect(parseTime('23:59:59.999999999-18:00')).toEqual(time(23, 59, 59, 999_999_999, -1080));
-    expect(parseTime('12:00:00.5z')).toEqual(time(12, 0, 0, 500_000_000, 0));
-    expect(parseTime('12:00:00Z')).toEqual(time(12, 0, 0, 0, 0));
+    expect(parseTime('12:00:00.5+00:00')).toEqual(time(12, 0, 0, 500_000_000, 0));
+    expect(parseTime('12:00:00Z')).toEqual({ ...time(12, 0, 0, 0, 0), unknownOffset: true });
     expect(parseDateTime('2026-01-01t00:00:00.000000001+05:30')).toEqual(
       dateTime(2026, 1, 1, 0, 0, 0, 1, 330),
     );
-    expect(parseDateTime('1985-04-12T23:20:50.52Z')).toEqual(
-      dateTime(1985, 4, 12, 23, 20, 50, 520_000_000, 0),
-    );
+    expect(parseDateTime('1985-04-12T23:20:50.52Z')).toEqual({
+      ...dateTime(1985, 4, 12, 23, 20, 50, 520_000_000, 0),
+      unknownOffset: true,
+    });
     expect(parseDateTime('1996-12-19T16:39:57-08:00')).toEqual(
       dateTime(1996, 12, 19, 16, 39, 57, 0, -480),
     );
@@ -235,7 +236,7 @@ describe('a text of the form', () => {
   });
 
   it('spreads the fraction of a second over three fields of three digits', () => {
-    expect(parseTime('12:00:00.123456789Z')).toEqual({
+    expect(parseTime('12:00:00.123456789+00:00')).toEqual({
       hour: 12,
       minute: 0,
       second: 0,
@@ -300,7 +301,7 @@ describe('a text of the form', () => {
 
   it('has the fields of its type and no other', () => {
     expect(Object.keys(parseDate('2026-01-01'))).toEqual(['year', 'month', 'day']);
-    expect(Object.keys(parseTime('12:00:00Z'))).toEqual([
+    expect(Object.keys(parseTime('12:00:00+00:00'))).toEqual([
       'hour',
       'minute',
       'second',
@@ -320,6 +321,7 @@ describe('a text of the form', () => {
       'microsecond',
       'nanosecond',
       'offsetMinutes',
+      'unknownOffset',
     ]);
   });
 });

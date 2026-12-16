@@ -40,30 +40,30 @@ const DATES: readonly (readonly [PlainDate, string])[] = [
 ];
 
 const TIMES: readonly (readonly [OffsetTime, string])[] = [
-  [time(10, 15, 0, 0, 0), '10:15:00Z'],
-  [time(0, 0, 0, 0, 0), '00:00:00Z'],
+  [time(10, 15, 0, 0, 0), '10:15:00+00:00'],
+  [time(0, 0, 0, 0, 0), '00:00:00+00:00'],
   [time(10, 15, 0, 0, 330), '10:15:00+05:30'],
   [time(10, 15, 30, 0, -480), '10:15:30-08:00'],
   [time(10, 15, 30, 0, -1080), '10:15:30-18:00'],
   [time(10, 15, 30, 0, -1), '10:15:30-00:01'],
   [time(10, 15, 30, 0, 1200), '10:15:30+20:00'],
   [time(10, 15, 30, 0, -1439), '10:15:30-23:59'],
-  [time(12, 0, 0, 500_000_000, 0), '12:00:00.5Z'],
-  [time(12, 0, 0, 123_000_000, 0), '12:00:00.123Z'],
-  [time(12, 0, 0, 123_400_000, 0), '12:00:00.1234Z'],
-  [time(12, 0, 0, 123_456_000, 0), '12:00:00.123456Z'],
-  [time(12, 0, 0, 123_456_789, 0), '12:00:00.123456789Z'],
-  [time(12, 0, 0, 1, 0), '12:00:00.000000001Z'],
-  [time(12, 0, 0, 10_000_000, 0), '12:00:00.01Z'],
+  [time(12, 0, 0, 500_000_000, 0), '12:00:00.5+00:00'],
+  [time(12, 0, 0, 123_000_000, 0), '12:00:00.123+00:00'],
+  [time(12, 0, 0, 123_400_000, 0), '12:00:00.1234+00:00'],
+  [time(12, 0, 0, 123_456_000, 0), '12:00:00.123456+00:00'],
+  [time(12, 0, 0, 123_456_789, 0), '12:00:00.123456789+00:00'],
+  [time(12, 0, 0, 1, 0), '12:00:00.000000001+00:00'],
+  [time(12, 0, 0, 10_000_000, 0), '12:00:00.01+00:00'],
   [time(23, 59, 59, 120_000_000, 330), '23:59:59.12+05:30'],
 ];
 
 const DATE_TIMES: readonly (readonly [OffsetDateTime, string])[] = [
-  [dateTime(2026, 1, 1, 0, 0, 0, 0, 0), '2026-01-01T00:00:00Z'],
+  [dateTime(2026, 1, 1, 0, 0, 0, 0, 0), '2026-01-01T00:00:00+00:00'],
   [dateTime(2026, 1, 1, 0, 0, 0, 0, -480), '2026-01-01T00:00:00-08:00'],
   [dateTime(2026, 6, 30, 12, 0, 0, 500_000_000, 330), '2026-06-30T12:00:00.5+05:30'],
-  [dateTime(1, 1, 1, 9, 5, 7, 123_456_789, 0), '0001-01-01T09:05:07.123456789Z'],
-  [dateTime(9999, 12, 31, 23, 59, 59, 999_999_999, 0), '9999-12-31T23:59:59.999999999Z'],
+  [dateTime(1, 1, 1, 9, 5, 7, 123_456_789, 0), '0001-01-01T09:05:07.123456789+00:00'],
+  [dateTime(9999, 12, 31, 23, 59, 59, 999_999_999, 0), '9999-12-31T23:59:59.999999999+00:00'],
   [dateTime(0, 1, 1, 0, 0, 0, 0, 1200), '0000-01-01T00:00:00+20:00'],
 ];
 
@@ -124,10 +124,10 @@ describe('the text of a value', () => {
 
   it('is the shortest spelling of a text read', () => {
     expect(timeText(parseTime('12:00:00.500z'))).toBe('12:00:00.5Z');
-    expect(timeText(parseTime('12:00:00.000000000-00:00'))).toBe('12:00:00-00:00');
-    expect(timeText(parseTime('12:00:00+00:00'))).toBe('12:00:00Z');
+    expect(timeText(parseTime('12:00:00.000000000-00:00'))).toBe('12:00:00Z');
+    expect(timeText(parseTime('12:00:00+00:00'))).toBe('12:00:00+00:00');
     expect(dateTimeText(parseDateTime('2026-01-01t20:00:00.10+00:00'))).toBe(
-      '2026-01-01T20:00:00.1Z',
+      '2026-01-01T20:00:00.1+00:00',
     );
     expect(durationText(parseDuration('P1DT1H'))).toBe('PT25H');
     expect(durationText(parseDuration('P2W'))).toBe('PT336H');
@@ -308,7 +308,7 @@ describe('a value that is none of its type', () => {
     [time(24, 0, 0, 0, 0.5), 'time.hour is 24, not an integer from 0 to 23'],
     [
       { ...time(10, 0, 0, 0, 60), unknownOffset: true },
-      'time.unknownOffset is set with offsetMinutes 60, where the unknown local offset, -00:00, is 0',
+      'time.unknownOffset is set with offsetMinutes 60, where the unknown local offset is 0',
     ],
   ])('refuses the time %j', (value, message) => {
     expect(notAValue(() => timeText(value))).toBe(message);

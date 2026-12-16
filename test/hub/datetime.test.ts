@@ -48,12 +48,15 @@ import {
   tryParsePeriod,
   tryParseTime,
   type DateTimeLimit,
+  type DateTimeOptions,
   type Duration,
   type OffsetDateTime,
   type OffsetTime,
   type Period,
   type PlainDate,
   type SpanLimit,
+  type TimeOptions,
+  type ZReading,
 } from '../../src/index.js';
 import {
   codePointIndex,
@@ -113,14 +116,19 @@ const SPAN_REASONS = {
   MONTHS_RANGE: true,
 };
 
+/**
+ * A format of its constraints, reasons and writer's reasons, and of `settings`, the options a case
+ * may set that constrain nothing, as `z_reading`.
+ */
 function format(
   options: readonly string[],
   reasons: Readonly<Record<string, boolean>>,
   writerReasons: readonly string[],
+  settings: readonly string[] = [],
 ): Format {
   const textConstraints = options.filter((option) => LENGTHS.includes(option));
   return {
-    options,
+    options: [...options, ...settings],
     reasons,
     constraints: options,
     textConstraints,
@@ -132,8 +140,8 @@ function format(
 // A case states a limit as a reason, as any other refusal, so the reasons keep the three limits.
 const FORMATS: Readonly<Record<string, Format>> = {
   date: format(BOUNDS, DATE_TIME_REASONS, ['YEAR']),
-  time: format([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, []),
-  'date-time': format([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, ['YEAR']),
+  time: format([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, [], ['z_reading']),
+  'date-time': format([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, ['YEAR'], ['z_reading']),
   duration: format([...LENGTHS, ...BOUNDS, 'fraction_digits', 'multiple_of'], SPAN_REASONS, [
     'MAGNITUDE',
   ]),
@@ -251,7 +259,8 @@ interface Kit<V> {
   readonly tryParse: (text: string | Uint8Array) => V | undefined;
   readonly isValid: (text: string | Uint8Array) => boolean;
   readonly refusal: (text: string | Uint8Array) => Answered | undefined;
-  readonly text: (value: V) => string;
+  /** The text of a value, written under the reading of `Z` a case's options name, if any. */
+  readonly text: (value: V, options: Readonly<Record<string, Json>>) => string;
   /** The parser of the case's options, each bound and step read by the format's own `parse`. */
   readonly parser: (options: Readonly<Record<string, Json>>) => Parser<V>;
   readonly optionViolations: (options: Readonly<Record<string, Json>>) => readonly unknown[];
@@ -307,6 +316,16 @@ function bounds<V>(
     ...(max === undefined ? {} : { max }),
     ...(exclusiveMax === undefined ? {} : { exclusiveMax }),
   };
+}
+
+/** The reading of `Z` a case's options name, as the library's option; none where they name none. */
+function zReading(options: Readonly<Record<string, Json>>): { zReading?: ZReading } {
+  const held = options.z_reading;
+  if (held === undefined) return {};
+  if (held !== 'rfc9557' && held !== 'rfc3339') {
+    throw new TypeError(`the option z_reading is ${JSON.stringify(held)}, which names no reading`);
+  }
+  return { zReading: held };
 }
 
 function fractionDigits(options: Readonly<Record<string, Json>>): { fractionDigits?: number } {
@@ -425,6 +444,14 @@ const DATE: Kit<PlainDate> = {
   writerReason: dateTimeWriterReason,
 };
 
+function timeOptions(options: Readonly<Record<string, Json>>): TimeOptions {
+  return { ...bounds(options, parseTime), ...fractionDigits(options), ...zReading(options) };
+}
+
+function dateTimeOptions(options: Readonly<Record<string, Json>>): DateTimeOptions {
+  return { ...bounds(options, parseDateTime), ...fractionDigits(options), ...zReading(options) };
+}
+
 const TIME: Kit<OffsetTime> = {
   name: 'Time',
   refusalName: 'timeRefusal',
@@ -432,10 +459,9 @@ const TIME: Kit<OffsetTime> = {
   tryParse: tryParseTime,
   isValid: isValidTime,
   refusal: timeRefusal,
-  text: timeText,
-  parser: (options) => timeParser({ ...bounds(options, parseTime), ...fractionDigits(options) }),
-  optionViolations: (options) =>
-    timeOptionViolations({ ...bounds(options, parseTime), ...fractionDigits(options) }),
+  text: (time, options) => timeText(time, zReading(options)),
+  parser: (options) => timeParser(timeOptions(options)),
+  optionViolations: (options) => timeOptionViolations(timeOptions(options)),
   fields: timeFields,
   value: timeOf,
   syntax: dateTimeSyntax,
@@ -451,11 +477,9 @@ const DATE_TIME: Kit<OffsetDateTime> = {
   tryParse: tryParseDateTime,
   isValid: isValidDateTime,
   refusal: dateTimeRefusal,
-  text: dateTimeText,
-  parser: (options) =>
-    dateTimeParser({ ...bounds(options, parseDateTime), ...fractionDigits(options) }),
-  optionViolations: (options) =>
-    dateTimeOptionViolations({ ...bounds(options, parseDateTime), ...fractionDigits(options) }),
+  text: (dateTime, options) => dateTimeText(dateTime, zReading(options)),
+  parser: (options) => dateTimeParser(dateTimeOptions(options)),
+  optionViolations: (options) => dateTimeOptionViolations(dateTimeOptions(options)),
   fields: (dateTime) => ({ ...dateFields(dateTime), ...timeFields(dateTime) }),
   value: (fields) => ({ ...dateOf(fields), ...timeOf(fields) }),
   syntax: dateTimeSyntax,
@@ -570,7 +594,7 @@ function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
     if (!isFields(fields)) return ['the value is no object of fields'];
     return judgeWrite(
       c,
-      () => kit.text(kit.value(fields)),
+      () => kit.text(kit.value(fields), c.options ?? {}),
       (thrown) => kit.writerReason(thrown) !== undefined,
     );
   }
@@ -629,7 +653,7 @@ function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
       },
       constraint: kit.constraint,
       differs: (value, accepted) => jsonDiffers(kit.fields(value), accepted),
-      write: kit.text,
+      write: (value) => kit.text(value, options),
       refusal: {
         ...(plain ? { [`${kit.refusalName}${suffix}`]: () => kit.refusal(given) } : {}),
         [`parser.refusal${suffix}`]: () => parser.refusal(given),
@@ -697,7 +721,7 @@ function judge(c: HubCase): string[] {
 }
 
 /** What the suite comes to at the pinned commit. It changes with the pin. */
-const COUNTS: Counts = { run: 4552, skipped: {} };
+const COUNTS: Counts = { run: 5364, skipped: {} };
 
 describeHubSuite('ltr8-datetime', FORMATS, judge, COUNTS);
 

@@ -17,7 +17,7 @@
     "time",
     "duration"
   ],
-  "homepage": "https://github.com/ltr8-io/ltr8-datetime-typescript#readme",
+  "homepage": "https://ltr8.io/datetime/typescript/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ltr8-io/ltr8-datetime-typescript.git"

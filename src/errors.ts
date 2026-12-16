@@ -505,10 +505,11 @@ function spanLimitMessage(limit: SpanLimit, bound: bigint, index: number | undef
 }
 
 /**
- * Thrown by `dateText`, `timeText` and `dateTimeText` when the value's fields hold what RFC 3339's form does
- * not write: it is refused, and not written as text `parse` would refuse or read to another
- * value. {@link reason} says which part the form does not write. A value has no position, so
- * there is no index. The message says the reason too, holds nothing of the value, and may change.
+ * Thrown by `dateText`, `timeText` and `dateTimeText` when the value's fields hold what RFC 3339's
+ * form does not write: it is refused, and not written as text `parse` would refuse or read to
+ * another value. {@link reason} says which part the form does not write. A value has no position,
+ * so there is no index. The message says the reason too, holds nothing of the value, and may
+ * change.
  *
  * A value that is none of its type, month 13 or a field that is no integer, is no such refusal:
  * it is a plain `RangeError`, or a `TypeError`, which names the field at fault and what it holds.

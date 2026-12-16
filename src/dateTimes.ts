@@ -32,6 +32,7 @@ import {
   required,
   timeCopy,
   zReadingOf,
+  zReadingShown,
   type OffsetDateTime,
   type OffsetTextOptions,
   type ZReading,
@@ -199,7 +200,10 @@ function violationsOf(options: DateTimeOptions): OptionViolation<keyof DateTimeO
   requireOptions(options);
   return [
     ...boundsOutOfRange(options, DATE_TIME),
-    ...boundConflicts(options, DATE_TIME),
+    ...boundConflicts(options, {
+      ...DATE_TIME,
+      text: (value) => writeDateTime(value, zReadingShown(options.zReading)),
+    }),
     ...fractionDigitsOutOfRange(options.fractionDigits),
     ...zReadingOutOfRange(options.zReading),
   ];

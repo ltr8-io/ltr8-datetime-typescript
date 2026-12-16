@@ -308,7 +308,7 @@ describe('a value that is none of its type', () => {
     [time(24, 0, 0, 0, 0.5), 'time.hour is 24, not an integer from 0 to 23'],
     [
       { ...time(10, 0, 0, 0, 60), unknownOffset: true },
-      'time.unknownOffset is set with offsetMinutes 60, where the unknown local offset, -00:00, is 0',
+      'time.unknownOffset is set with offsetMinutes 60, where the unknown local offset is 0',
     ],
   ])('refuses the time %j', (value, message) => {
     expect(notAValue(() => timeText(value))).toBe(message);

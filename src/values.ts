@@ -95,6 +95,14 @@ export function zReadingOf(zReading: unknown): ZReading {
   return zReading;
 }
 
+/**
+ * The reading a bound is written under in a message: the one `zReading` names, and `rfc9557` where
+ * it names none, so that a message is written even of options that make no parser.
+ */
+export function zReadingShown(zReading: unknown): ZReading {
+  return typeof zReading === 'string' && isZReading(zReading) ? zReading : 'rfc9557';
+}
+
 /** Whether `zReading` names a reading of `Z`. */
 export function isZReading(zReading: string): zReading is ZReading {
   return zReading === 'rfc9557' || zReading === 'rfc3339';
@@ -244,7 +252,7 @@ export function timeFault(value: OffsetTime, name: string): string | undefined {
     outside(offsetMinutes, name, 'offsetMinutes', -WIDEST_OFFSET_MINUTES, WIDEST_OFFSET_MINUTES) ??
     (unknownOffset === true && offsetMinutes !== 0
       ? `${name}.unknownOffset is set with offsetMinutes ${String(offsetMinutes)}, ` +
-        'where the unknown local offset, -00:00, is 0'
+        'where the unknown local offset is 0'
       : undefined)
   );
 }

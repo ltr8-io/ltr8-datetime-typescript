@@ -32,6 +32,7 @@ import {
   timeFault,
   timeOrder,
   zReadingOf,
+  zReadingShown,
   type OffsetTextOptions,
   type OffsetTime,
   type ZReading,
@@ -197,7 +198,10 @@ function violationsOf(options: TimeOptions): OptionViolation<keyof TimeOptions>[
   requireOptions(options);
   return [
     ...boundsOutOfRange(options, TIME),
-    ...boundConflicts(options, TIME),
+    ...boundConflicts(options, {
+      ...TIME,
+      text: (value) => writeTime(value, zReadingShown(options.zReading)),
+    }),
     ...fractionDigitsOutOfRange(options.fractionDigits),
     ...zReadingOutOfRange(options.zReading),
   ];

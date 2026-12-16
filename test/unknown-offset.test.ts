@@ -121,6 +121,52 @@ describe('the reading of Z', () => {
     expect(bounded.isValid('21:29:59-00:00')).toBe(false);
   });
 
+  it("writes a bound in a message under the parser's reading", () => {
+    const noon = { ...time(12, 0, 0, 0, 0), unknownOffset: false };
+    const times = (zReading: ZReading) => timeParser({ min: noon, zReading });
+    expect(() => times('rfc3339').parse('11:00:00Z')).toThrow('min 12:00:00Z');
+    expect(() => times('rfc9557').parse('11:00:00Z')).toThrow('min 12:00:00+00:00');
+    expect(() =>
+      timeParser({ min: parseTime('12:00:00+00:00'), zReading: 'rfc3339' }).parse('11:00:00Z'),
+    ).toThrow('min 12:00:00Z');
+    const midnight = parseDateTime('2026-01-01T00:00:00+00:00');
+    expect(() =>
+      dateTimeParser({ min: midnight, zReading: 'rfc3339' }).parse('2025-12-31T23:00:00Z'),
+    ).toThrow('min 2026-01-01T00:00:00Z');
+    expect(() => dateTimeParser({ min: midnight }).parse('2025-12-31T23:00:00Z')).toThrow(
+      'min 2026-01-01T00:00:00+00:00',
+    );
+    const unknown = parseDateTime('2026-01-01T00:00:00Z');
+    expect(() =>
+      dateTimeParser({ max: unknown, zReading: 'rfc3339' }).parse('2026-01-01T01:00:00Z'),
+    ).toThrow('max 2026-01-01T00:00:00-00:00');
+  });
+
+  it("writes conflicting bounds under the options' reading, rfc9557 where they name none", () => {
+    const noon = parseTime('12:00:00+00:00');
+    const message = (zReading?: string): string =>
+      timeOptionViolations({
+        min: noon,
+        exclusiveMin: noon,
+        ...(zReading === undefined ? {} : { zReading: zReading as ZReading }),
+      })[0]?.message ?? '';
+    expect(message('rfc3339')).toContain('min 12:00:00Z and exclusiveMin 12:00:00Z');
+    expect(message('rfc9557')).toContain('min 12:00:00+00:00 and exclusiveMin 12:00:00+00:00');
+    expect(message()).toContain('min 12:00:00+00:00');
+    expect(message('iso8601')).toContain('min 12:00:00+00:00');
+    expect(() => timeParser({ min: noon, exclusiveMin: noon, zReading: 'rfc3339' })).toThrow(
+      'min 12:00:00Z and exclusiveMin 12:00:00Z',
+    );
+    const at = parseDateTime('2026-01-01T00:00:00Z');
+    const later = parseDateTime('2026-01-02T00:00:00Z');
+    expect(
+      dateTimeOptionViolations({ min: later, max: at, zReading: 'rfc3339' })[0]?.message,
+    ).toContain('min 2026-01-02T00:00:00-00:00 and max 2026-01-01T00:00:00-00:00');
+    expect(dateTimeOptionViolations({ min: later, max: at })[0]?.message).toContain(
+      'min 2026-01-02T00:00:00Z and max 2026-01-01T00:00:00Z',
+    );
+  });
+
   it('is an option the parser keeps only where it is set', () => {
     expect(timeParser({ zReading: 'rfc3339' }).options).toEqual({ zReading: 'rfc3339' });
     expect(dateTimeParser({ zReading: 'rfc9557' }).options).toEqual({ zReading: 'rfc9557' });

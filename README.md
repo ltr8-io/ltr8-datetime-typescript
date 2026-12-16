@@ -148,11 +148,11 @@ and its figure. No message, field or cause holds a character or an octet of the 
 from it, or the value it names or a writer was given, and no refusal keeps another error as its
 cause. A caller that shows its text quotes it itself, with `@ltr8/unicode-units`' `quote`.
 
-An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its
-like answer the same as frozen data and make no error, and `tryParse` and `isValid` throw nothing,
-with one exception. The octets of a date, a time or a date-time are read through a string, so a
-`Uint8Array` longer than the longest string the host holds, some 500 million octets in V8, throws the
-host's `RangeError` from every read of one. A span's are refused for their length first.
+An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its like
+answer the same as frozen data and make no error, and `tryParse` and `isValid` throw nothing, with
+one exception. The octets of a date, a time or a date-time are read through a string, so a
+`Uint8Array` longer than the longest string the host holds, some 500 million octets in V8, throws
+the host's `RangeError` from every read of one. A span's are refused for their length first.
 
 ## Requirements
 

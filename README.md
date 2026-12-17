@@ -14,7 +14,11 @@ It is the TypeScript port of the ltr8-datetime project, one library in several l
 hub is [ltr8-io/ltr8-datetime](https://github.com/ltr8-io/ltr8-datetime). The documentation of the
 ltr8 libraries is published at https://ltr8.io.
 
-Nothing is released yet.
+The current release is 1.0.0, on npm:
+
+```sh
+npm install @ltr8/datetime
+```
 
 ## Use
 

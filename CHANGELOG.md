@@ -59,6 +59,9 @@ What changed:
 - A duration past 2^63 - 1 nanoseconds or a period past a signed 32-bit count, given to a write,
   is refused as a `SpanTextError`. 1.0.0's `parser.violation` threw a `RangeError` of it.
 - A value function that answers `null` or `undefined` is the caller's fault, a `TypeError`.
+- The hub's suite is read at its commit `53db188`. Its 1,451 cases of epoch seconds, a format the
+  hub marks the Java's alone and awaiting rulings, are declared lacking, as the capability
+  `epoch_seconds` (ltr8-io/ltr8-datetime#58); the other 5,364 run and pass.
 
 The values, their orders, `dateTimeInstant`, the reasons, the constraints, the limits, the errors,
 `dateOptionViolations` and its like, and `isDateTimeParserError` and `isSpanParserError` are

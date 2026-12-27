@@ -249,6 +249,7 @@ Each is easy to break silently; the test that holds it is named.
   none has a cause. A message states the reason and the index, or the option and its value, or a
   length's bound, or a limit, its figure and the index (`no-input.test.ts`,
   `refusal-message.test.ts`, `octets.test.ts`, `limit.test.ts`).
-- **Every case of the hub's suite runs and passes, skipping none** (`test/hub/datetime.test.ts`).
-  The test asserts how many there are. A failing case is a defect of the library or of the case, and
-  either is an issue at the hub: neither the reader nor the case is bent to pass.
+- **Every case of the hub's suite runs and passes, skipping only the capability declared lacking**,
+  `epoch_seconds`, a format the hub marks the Java's alone (`test/hub/datetime.test.ts`). The test
+  asserts how many run and how many are skipped. A failing case is a defect of the library or of
+  the case, and either is an issue at the hub: neither the reader nor the case is bent to pass.

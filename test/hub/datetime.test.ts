@@ -40,6 +40,7 @@ import {
 import {
   codePointIndex,
   type Counts,
+  type Declarations,
   describeHubSuite,
   describeThrown,
   type Format,
@@ -51,6 +52,7 @@ import {
   judgeOptions,
   judgeRead,
   judgeWrite,
+  type OwnCapabilities,
   outcomeOf,
   type Question,
   suiteLimits,
@@ -120,6 +122,7 @@ function format(
 }
 
 // A case states a limit as a reason, as any other refusal, so the reasons keep the three limits.
+// `epoch-seconds` is listed so that the suite is read whole: its cases are declared and skipped.
 const FORMATS: Readonly<Record<string, Format>> = {
   date: format(BOUNDS, DATE_TIME_REASONS, ['YEAR']),
   time: format([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, [], ['z_reading']),
@@ -128,7 +131,23 @@ const FORMATS: Readonly<Record<string, Format>> = {
     'MAGNITUDE',
   ]),
   period: format([...LENGTHS, ...BOUNDS, 'multiple_of'], SPAN_REASONS, ['MONTHS_RANGE']),
+  'epoch-seconds': format(
+    [...LENGTHS, ...BOUNDS],
+    { DIGIT: true },
+    ['FRACTION'],
+    ['allow_leading_zeros', 'max_digits'],
+  ),
 };
+
+/**
+ * The capability of the hub's own that this port lacks: the hub marks `epoch-seconds` unsettled,
+ * the Java's alone, and the TypeScript has no format of it until the hub's rulings are made.
+ */
+const DECLARED: Declarations = {
+  epoch_seconds:
+    'no format epoch-seconds: the hub marks it the Java port’s alone, its choices awaiting a ruling',
+};
+const OWN: OwnCapabilities = { epoch_seconds: (c) => c.format === 'epoch-seconds' };
 
 /** The limits of the library, by its two kinds: a `Record`, so that a limit added is listed. */
 const DATE_TIME_LIMITS: Readonly<Record<DateTimeLimit, true>> = { FRACTION_LENGTH: true };
@@ -1083,16 +1102,17 @@ function judge(c: HubCase): string[] {
 }
 
 /** What the suite comes to at the pinned commit. It changes with the pin. */
-const COUNTS: Counts = { run: 5364, skipped: {} };
+const COUNTS: Counts = { run: 5364, skipped: { epoch_seconds: 1451 } };
 
-describeHubSuite('ltr8-datetime', FORMATS, judge, COUNTS);
+describeHubSuite('ltr8-datetime', FORMATS, judge, COUNTS, {}, DECLARED, OWN);
 
 describe("the README's list of limits", () => {
   it.skipIf(!('directory' in SUITE))('is the limits of this port, each of its kind', () => {
     const kindOf = (format: string): Readonly<Record<string, true>> =>
       format === 'duration' || format === 'period' ? SPAN_LIMITS : DATE_TIME_LIMITS;
     for (const [limit, reads] of LIMITS) {
-      for (const format of reads) {
+      // The limits of a format this port declares it lacks are no limits of its.
+      for (const format of reads.filter((read) => read !== 'epoch-seconds')) {
         expect(Object.keys(kindOf(format)), `${limit} of ${format}`).toContain(limit);
       }
     }

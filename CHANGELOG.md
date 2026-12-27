@@ -42,11 +42,11 @@ What it gains:
   or no string, a `bigint` where a `number` belongs or the reverse, where the write of the same
   throws a `TypeError`. A check and a write read each field of a value once, and judge and spell
   that copy alone.
-- `DateReadRefusal`, `DateWriteRefusal` and their like, whose methods answer the error a refused read
-  or write throws; `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's. A
-  read's are handed the very text the read was given, its range and the format, then why. A write's
-  are handed the text the write would answer, never the value; a write's `length` no text; its
-  `unwritable` the format and the reason alone.
+- `DateReadRefusal`, `DateWriteRefusal` and their like, whose methods answer the error a refused
+  read or write throws; `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's.
+  A read's are handed the very text the read was given, its range and the format, then why. A
+  write's are handed the text the write would answer, never the value; a write's `length` no text;
+  its `unwritable` the format and the reason alone.
 - `ZeroOffset`, `Instant`, `LengthConstraint`, `LengthOptions`, the bound constraints of each format
   and the resolved options of each.
 

@@ -286,9 +286,9 @@ or reads it with another reader:
 | `MAGNITUDE`       | a duration                      | `2n ** 63n - 1n` nanoseconds, whatever its sign | the first digit of the component that passes it |
 | `MONTHS_RANGE`    | a period                        | `2n ** 31n - 1n`, or `-(2n ** 31n)` below zero  | the first digit of the component that passes it |
 
-A span's `bound` is a `bigint`, since a magnitude's figure is past 2^53 - 1, and so `FRACTION_LENGTH`
-of a duration is `9n` where that of a time or a date-time is the `number` 9, as 1.0.0 had them. A
-date meets no limit.
+A span's `bound` is a `bigint`, since a magnitude's figure is past 2^53 - 1, and so
+`FRACTION_LENGTH` of a duration is `9n` where that of a time or a date-time is the `number` 9, as
+1.0.0 had them. A date meets no limit.
 
 `DateTimeParserError` is the union of every error the library's read refusal of a date, a time or a
 date-time answers: `DateTimeSyntaxError`, `DateConstraintError`, `TimeConstraintError`,

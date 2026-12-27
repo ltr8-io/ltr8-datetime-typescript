@@ -37,9 +37,11 @@ What it gains:
 - Its writes `write` of a value, `writeParts` of its parts and `writeString` of a text, each
   answering a string, with `isWritable`, `isWritableParts` and `isWritableString`. A date-time's
   `writeInstant` writes an `Instant` at UTC, its offset of zero as the new option `zeroOffset`,
-  `'unknown'` or `'known'`, says, with `isWritableInstant`. A check never throws: it answers `false`
-  for what is no value, no parts or no string, a `bigint` where a `number` belongs or the reverse,
-  where the write of the same throws a `TypeError`.
+  `'unknown'` or `'known'`, says, with `isWritableInstant`. A check never throws for the value it
+  is given, but what the caller's own code throws: it answers `false` for what is no value, no parts
+  or no string, a `bigint` where a `number` belongs or the reverse, where the write of the same
+  throws a `TypeError`. A check and a write read each field of a value once, and judge and spell
+  that copy alone.
 - `DateReadRefusal`, `DateWriteRefusal` and their like, whose methods answer the error a refused read
   or write throws; `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's. A
   read's are handed the very text the read was given, its range and the format, then why. A write's
@@ -65,9 +67,17 @@ What changed:
   hub marks the Java's alone and awaiting rulings, are declared lacking, as the capability
   `epoch_seconds` (ltr8-io/ltr8-datetime#58); the other 5,364 run and pass.
 
-The values, their orders, `dateTimeInstant`, the reasons, the constraints, the limits, the errors,
-`dateOptionViolations` and its like, and `isDateTimeParserError` and `isSpanParserError` are
-unchanged.
+- `DurationConstraintError` and `PeriodConstraintError` of `MIN_LENGTH` and `MAX_LENGTH` carry
+  `count`, the text's length in code points, beside `bound`: of a read, the range read; of a write,
+  the text the write would have answered. No other constraint error has one.
+- A range bound of `null` is a `RangeError`, as any bound that is no integer is. 1.0.0 read no
+  range.
+- `dateOptionViolations` and its like take the format's options, `DateFormatOptions` and its like,
+  in place of 1.0.0's `DateOptions` and its like; what they answer of the same options is
+  unchanged.
+
+The values, their orders, `dateTimeInstant`, the reasons, the constraints, the limits, the errors
+but for the `count` above, and `isDateTimeParserError` and `isSpanParserError` are unchanged.
 
 ## 1.0.0 - 2026-12-17
 

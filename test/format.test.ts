@@ -35,8 +35,13 @@ import {
   type DateWriteRefusal,
   type DurationReadRefusal,
   type DurationWriteRefusal,
+  type Instant,
+  type OffsetDateTime,
+  type OffsetTime,
+  type Period,
   type PeriodReadRefusal,
   type PeriodWriteRefusal,
+  type PlainDate,
   type TimeReadRefusal,
   type TimeWriteRefusal,
 } from '../src/index.js';
@@ -219,20 +224,35 @@ describe("a caller's read refusal", () => {
         4,
       ]);
     }
-    // The library's own error holds the bound, and no count, and its message names the bound.
+    // The library's own error holds the bound and the same count, and its message names the bound:
+    // of a read, the range's code points, and of a write, those of the text it would answer.
     for (const format of [durationFormat({ maxLength: 4 }), periodFormat({ maxLength: 4 })]) {
+      const octets = new TextEncoder().encode('xx\u00e9\u{1F600}P1M1');
       for (const thrown of [
         caught(() => format.read('\u00e9\u{1F600}P1M1')),
+        caught(() => format.read(octets, 2, 12)),
         caught(() => format.writeString('\u00e9\u{1F600}P1M1')),
       ]) {
         expect(thrown).toMatchObject({
           constraint: 'MAX_LENGTH',
           bound: 4,
+          count: 6,
           message: 'the text is longer than maxLength, 4 code points',
         });
-        expect('count' in (thrown as object)).toBe(false);
       }
     }
+    const spans = durationFormat({ maxLength: 6 });
+    expect(caught(() => spans.write(duration(3_600_000_000_000_000n)))).toMatchObject({
+      constraint: 'MAX_LENGTH',
+      bound: 6,
+      count: 7,
+    });
+    const months = periodFormat({ minLength: 4 });
+    expect(caught(() => months.writeParts(1))).toMatchObject({
+      constraint: 'MIN_LENGTH',
+      bound: 4,
+      count: 3,
+    });
   });
 
   it('answers what the read throws, whatever it is', () => {
@@ -636,6 +656,21 @@ function quietOver(
   }
 }
 
+describe('a write of a span at its lengths', () => {
+  it('writes a text exactly minLength or maxLength long', () => {
+    const spans = durationFormat({ minLength: 4, maxLength: 4 });
+    expect(spans.writeParts(1_000_000_000n)).toBe('PT1S');
+    expect(spans.isWritableParts(1_000_000_000n)).toBe(true);
+    expect(caught(() => spans.writeParts(10_000_000_000n))).toMatchObject({
+      constraint: 'MAX_LENGTH',
+      count: 5,
+    });
+    const periods = periodFormat({ minLength: 3, maxLength: 3 });
+    expect(periods.writeParts(1)).toBe('P1M');
+    expect(caught(() => periods.writeParts(10))).toMatchObject({ constraint: 'MAX_LENGTH' });
+  });
+});
+
 describe('a check', () => {
   const noon = time(12, 0, 0, 0, 0);
   const at = dateTime(2026, 1, 1, 12, 0, 0, 0, 0);
@@ -794,6 +829,167 @@ describe('a check', () => {
     for (const [check, write, given] of cases) {
       quietOver(check, write, given, RangeError);
     }
+  });
+});
+
+/**
+ * A value whose fields answer in turn what each of `fields` lists, the last thereafter, and which
+ * counts each read of each field.
+ */
+function changing(fields: Readonly<Record<string, unknown>>): {
+  readonly value: object;
+  readonly reads: Map<PropertyKey, number>;
+} {
+  const reads = new Map<PropertyKey, number>();
+  const value = new Proxy(fields, {
+    get(target, key) {
+      const n = (reads.get(key) ?? 0) + 1;
+      reads.set(key, n);
+      const held = target[key as string];
+      return Array.isArray(held) ? (held as unknown[])[Math.min(n, held.length) - 1] : held;
+    },
+  });
+  return { value, reads };
+}
+
+describe("a caller's value", () => {
+  const timeFields = { minute: 2, second: 3, millisecond: 0, microsecond: 0, nanosecond: 0 };
+  /**
+   * Each format with a maker of a value whose first answers make a value of it, and whose later
+   * answers do not.
+   */
+  const cases = () =>
+    [
+      [STANDARD_DATE_FORMAT, () => changing({ year: [2020, 'x'], month: [2, 13], day: 29 })],
+      [
+        STANDARD_TIME_FORMAT,
+        () => changing({ hour: [1, 99], ...timeFields, offsetMinutes: [0, 5000] }),
+      ],
+      [
+        STANDARD_DATE_TIME_FORMAT,
+        () =>
+          changing({
+            year: 2020,
+            month: [1, 2],
+            day: [31, 30],
+            hour: [1, 99],
+            ...timeFields,
+            offsetMinutes: 0,
+          }),
+      ],
+      [STANDARD_DURATION_FORMAT, () => changing({ nanoseconds: [5n, 5] })],
+      [STANDARD_PERIOD_FORMAT, () => changing({ months: [5, 1.5] })],
+    ] as const;
+
+  it('is read once, each field once, by a check and by a write, as its first answers', () => {
+    for (const [format, make] of cases()) {
+      const check = format.isWritable as (value: unknown) => boolean;
+      const write = format.write as (value: unknown) => string;
+      const checked = make();
+      expect(check(checked.value), format.write.name).toBe(true);
+      expect([...checked.reads.values()].every((n) => n === 1)).toBe(true);
+      const written = make();
+      const text = write(written.value);
+      expect([...written.reads.values()].every((n) => n === 1)).toBe(true);
+      // What the check admits, the write writes, and its read gives back.
+      expect(format.isValid(text), text).toBe(true);
+    }
+    for (const run of [
+      (instant: Instant) => STANDARD_DATE_TIME_FORMAT.isWritableInstant(instant),
+      (instant: Instant) => STANDARD_DATE_TIME_FORMAT.writeInstant(instant),
+    ]) {
+      const { value, reads } = changing({ epochNanoseconds: [0n, 'x'] });
+      expect(run(value as Instant)).toBeTruthy();
+      expect(reads.get('epochNanoseconds')).toBe(1);
+    }
+  });
+
+  it('is written as its first answers, which the read gives back', () => {
+    const day = changing({ year: [2020, 'x'], month: [2, 13], day: 29 }).value as PlainDate;
+    expect(STANDARD_DATE_FORMAT.read(STANDARD_DATE_FORMAT.write(day))).toEqual({
+      year: 2020,
+      month: 2,
+      day: 29,
+    });
+    const at = changing({
+      year: 2020,
+      month: 1,
+      day: 1,
+      hour: [1, 99],
+      ...timeFields,
+      offsetMinutes: 0,
+    });
+    const text = STANDARD_DATE_TIME_FORMAT.write(at.value as OffsetDateTime);
+    expect(text).toBe('2020-01-01T01:02:03+00:00');
+    expect(STANDARD_DATE_TIME_FORMAT.read(text)).toEqual(dateTime(2020, 1, 1, 1, 2, 3, 0, 0));
+  });
+
+  it('is judged as its first answers, which make no value where they make none', () => {
+    const day = () => changing({ year: [2020, 2021], month: [13, 1], day: 1 }).value as PlainDate;
+    expect(STANDARD_DATE_FORMAT.isWritable(day())).toBe(false);
+    expect(() => STANDARD_DATE_FORMAT.write(day())).toThrow(RangeError);
+    const noon = () =>
+      changing({ hour: ['1', 1], ...timeFields, offsetMinutes: 0 }).value as OffsetTime;
+    expect(STANDARD_TIME_FORMAT.isWritable(noon())).toBe(false);
+    expect(() => STANDARD_TIME_FORMAT.write(noon())).toThrow(TypeError);
+  });
+
+  it("passes through what the caller's own code throws, and catches nothing", () => {
+    const mine = new SyntaxError('mine');
+    const throwing = {
+      get year(): number {
+        throw mine;
+      },
+      month: 1,
+      day: 1,
+    };
+    expect(caught(() => STANDARD_DATE_FORMAT.isWritable(throwing))).toBe(mine);
+    expect(caught(() => STANDARD_DATE_FORMAT.write(throwing))).toBe(mine);
+    const { proxy, revoke } = Proxy.revocable({ nanoseconds: 1n }, {});
+    revoke();
+    expect(() => STANDARD_DURATION_FORMAT.isWritable(proxy)).toThrow(TypeError);
+    const deep = new Proxy(
+      {},
+      {
+        get() {
+          throw mine;
+        },
+      },
+    );
+    expect(caught(() => STANDARD_PERIOD_FORMAT.isWritable(deep as Period))).toBe(mine);
+  });
+});
+
+describe('a range bound', () => {
+  it('is absent only where it is undefined: null is a RangeError', () => {
+    const none = null as unknown as number;
+    for (const [from, to] of [
+      [none, 4],
+      [0, none],
+      [none, none],
+    ] as const) {
+      expect(() => STANDARD_PERIOD_FORMAT.read('P1M', from, to)).toThrow(RangeError);
+      expect(() => STANDARD_PERIOD_FORMAT.tryRead('P1M', from, to)).toThrow(RangeError);
+      expect(() => STANDARD_DATE_FORMAT.isValid('2026-01-01', from, to)).toThrow(RangeError);
+      expect(() => STANDARD_DURATION_FORMAT.tryReadString('PT1S', from, to)).toThrow(RangeError);
+    }
+    expect(STANDARD_PERIOD_FORMAT.read('P1M', undefined, undefined)).toEqual(period(1));
+  });
+});
+
+describe("a caller's refusal, by its type", () => {
+  it('may take narrower parameters than the interface hands, a method being bivariant', () => {
+    // It compiles: a refusal of strings alone, for a caller that reads no octets.
+    const refusal: DateReadRefusal = {
+      syntax(text: string, _from, _to, _format, reason, index) {
+        return new Error(`${String(text.length)} ${reason} ${String(index)}`);
+      },
+      bound(text: string) {
+        return new Error(String(text.length));
+      },
+    };
+    const format = dateFormat({ readRefusal: refusal });
+    expect(caught(() => format.read('2026-13-01'))).toMatchObject({ message: '10 MONTH 5' });
   });
 });
 

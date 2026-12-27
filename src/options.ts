@@ -10,7 +10,8 @@ import { isZReading, zReadingFault } from './values.js';
  *   greater than zero or not a value of the format, `minLength` that is not an integer from 0 to
  *   512, `maxLength` that is not one from 1 to 512, and `zReading` that is neither `rfc9557` nor
  *   `rfc3339`.
- * - `CONFLICT`: the option and {@link OptionViolation.other} admit nothing between them. `minLength`
+ * - `CONFLICT`: the option and {@link OptionViolation.other} admit nothing between them.
+ * `minLength`
  *   is above `maxLength`, given or by default. Or both
  *   forms of one side are set, `min` with `exclusiveMin` or `max` with `exclusiveMax`, where a
  *   bound is one or the other; or the lower bound is after the upper; or the two are one value
@@ -192,7 +193,9 @@ export function zReadingOutOfRange(zReading: unknown): OptionViolation<'zReading
     : [{ rule: 'OUT_OF_RANGE', option: 'zReading', message: zReadingFault() }];
 }
 
-/** The step a value's fraction of a second in nanoseconds must be a multiple of, 1 admitting all. */
+/**
+ * The step a value's fraction of a second in nanoseconds must be a multiple of, 1 admitting all.
+ */
 export function fractionStep(fractionDigits: number | undefined): number {
   return fractionDigits === undefined ? 1 : 10 ** (NANO_DIGITS - fractionDigits);
 }

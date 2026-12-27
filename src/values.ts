@@ -236,54 +236,117 @@ function numberField(value: unknown, name: string, field: string): number {
 }
 
 /**
- * Whether `value` is an object each of whose `fields` is of `type`: what a check asks before it
- * judges a value, so that it answers `false`, and throws nothing, of what is no value of its type,
- * where a write of the same throws a `TypeError`.
+ * The fields of a value a check or a write is given, read once each, or the message of the
+ * `TypeError` a write throws where it is no object: a check and a write judge and spell what this
+ * answers and never read the caller's value again, so that a getter that answers otherwise on a
+ * second read changes nothing. A throw from the caller's own getter passes through.
  */
-function hasFields(value: unknown, type: 'number' | 'bigint', fields: readonly string[]): boolean {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  const held = value as Readonly<Record<string, unknown>>;
-  return fields.every((field) => typeof held[field] === type);
-}
-
-/** Whether `value` is a date by its types, which {@link dateFault} then judges without throwing. */
-export function isDateTyped(value: unknown): boolean {
-  return hasFields(value, 'number', ['year', 'month', 'day']);
+function fieldsRead(value: unknown, name: string): Readonly<Record<string, unknown>> | string {
+  return typeof value === 'object' && value !== null
+    ? (value as Readonly<Record<string, unknown>>)
+    : `${name} must be an object`;
 }
 
 /**
- * Whether `value` is a time by its types, its `unknownOffset` absent or a boolean, which
- * {@link timeFault} then judges without throwing.
+ * A date's fields read once each, by the order of its type, or the message of the `TypeError` a
+ * write throws of a value that is no date by its types: the first field that is not a number. The
+ * fields are not judged: {@link dateFault} and its like judge the snapshot.
  */
-export function isTimeTyped(value: unknown): boolean {
-  return (
-    hasFields(value, 'number', [
-      'hour',
-      'minute',
-      'second',
-      'millisecond',
-      'microsecond',
-      'nanosecond',
-      'offsetMinutes',
-    ]) && isFlag((value as Readonly<Record<string, unknown>>).unknownOffset)
-  );
+export function dateOf(value: unknown, name: string): PlainDate | string {
+  const fields = fieldsRead(value, name);
+  if (typeof fields === 'string') {
+    return fields;
+  }
+  const year = fields.year;
+  const month = fields.month;
+  const day = fields.day;
+  if (typeof year !== 'number') {
+    return `${name}.year must be a number`;
+  }
+  if (typeof month !== 'number') {
+    return `${name}.month must be a number`;
+  }
+  if (typeof day !== 'number') {
+    return `${name}.day must be a number`;
+  }
+  return { year, month, day };
 }
 
-/** Whether `value` is a duration by its types: an object whose `nanoseconds` is a `bigint`. */
-export function isDurationTyped(value: unknown): boolean {
-  return hasFields(value, 'bigint', ['nanoseconds']);
+/** The time fields of `fields`, read once each, as {@link dateOf} reads a date's. */
+function timeFieldsOf(
+  fields: Readonly<Record<string, unknown>>,
+  name: string,
+): OffsetTime | string {
+  const hour = fields.hour;
+  const minute = fields.minute;
+  const second = fields.second;
+  const millisecond = fields.millisecond;
+  const microsecond = fields.microsecond;
+  const nanosecond = fields.nanosecond;
+  const offsetMinutes = fields.offsetMinutes;
+  const unknownOffset = fields.unknownOffset;
+  const numbers = { hour, minute, second, millisecond, microsecond, nanosecond, offsetMinutes };
+  for (const [field, held] of Object.entries(numbers)) {
+    if (typeof held !== 'number') {
+      return `${name}.${field} must be a number`;
+    }
+  }
+  if (unknownOffset !== undefined && typeof unknownOffset !== 'boolean') {
+    return `${name}.unknownOffset must be a boolean`;
+  }
+  return {
+    ...(numbers as Omit<OffsetTime, 'unknownOffset'>),
+    ...(unknownOffset === undefined ? {} : { unknownOffset }),
+  };
 }
 
-/** Whether `value` is a period by its types: an object whose `months` is a number. */
-export function isPeriodTyped(value: unknown): boolean {
-  return hasFields(value, 'number', ['months']);
+/** A time's fields read once each, as {@link dateOf} reads a date's. */
+export function timeOf(value: unknown, name: string): OffsetTime | string {
+  const fields = fieldsRead(value, name);
+  return typeof fields === 'string' ? fields : timeFieldsOf(fields, name);
 }
 
-/** Whether `value` is an instant by its types: an object whose `epochNanoseconds` is a `bigint`. */
-export function isInstantTyped(value: unknown): boolean {
-  return hasFields(value, 'bigint', ['epochNanoseconds']);
+/**
+ * A date-time's fields read once each, the date's then the time's, as {@link dateOf} reads them.
+ */
+export function dateTimeOf(value: unknown, name: string): OffsetDateTime | string {
+  const date = dateOf(value, name);
+  if (typeof date === 'string') {
+    return date;
+  }
+  const time = timeFieldsOf(value as Readonly<Record<string, unknown>>, name);
+  return typeof time === 'string' ? time : { ...date, ...time };
+}
+
+/**
+ * The one field of a value of one field, read once, or the message of the `TypeError` a write
+ * throws where the value is no object or the field is not of `type`: a duration's `nanoseconds`, a
+ * period's `months`, an instant's `epochNanoseconds`.
+ */
+export function fieldOf(
+  value: unknown,
+  name: string,
+  field: string,
+  type: 'number',
+): number | string;
+export function fieldOf(
+  value: unknown,
+  name: string,
+  field: string,
+  type: 'bigint',
+): bigint | string;
+export function fieldOf(
+  value: unknown,
+  name: string,
+  field: string,
+  type: 'number' | 'bigint',
+): number | bigint | string {
+  const fields = fieldsRead(value, name);
+  if (typeof fields === 'string') {
+    return fields;
+  }
+  const held = fields[field];
+  return typeof held === type ? (held as number | bigint) : `${name}.${field} must be a ${type}`;
 }
 
 /** Whether each of `parts` is a number, as a check asks of the parts it is given. */
@@ -296,7 +359,9 @@ export function isFlag(flag: unknown): boolean {
   return flag === undefined || typeof flag === 'boolean';
 }
 
-/** What is wrong with `held` as an integer from `least` to `most`, or undefined where nothing is. */
+/**
+ * What is wrong with `held` as an integer from `least` to `most`, or undefined where nothing is.
+ */
 function outside(
   held: number,
   name: string,

@@ -359,9 +359,9 @@ function spanLimitMessage(limit: SpanLimit, bound: bigint, index: number | undef
 /**
  * Thrown by the library's write refusal of a date and of a date-time, `DATE_WRITE_REFUSAL` and
  * `DATE_TIME_WRITE_REFUSAL`, when the value holds what RFC 3339's form does not write: it is
- * refused, and not written as text a read would refuse or read to another value. {@link reason} says which part the form does not write. A value has no position,
- * so there is no index. The message says the reason too, holds nothing of the value, and may
- * change.
+ * refused, and not written as text a read would refuse or read to another value. {@link reason}
+ * says which part the form does not write. A value has no position, so there is no index. The
+ * message says the reason too, holds nothing of the value, and may change.
  *
  * A value that is none of its type, month 13 or a field that is no integer, is no such refusal:
  * it is a plain `RangeError`, or a `TypeError`, which names the field at fault and what it holds.
@@ -473,11 +473,22 @@ export class DurationConstraintError extends RangeError {
    */
   declare readonly bound?: number;
 
-  constructor(constraint: DurationConstraint, message: string, bound?: number) {
+  /**
+   * The length of the text refused, in code points, for `MIN_LENGTH` and `MAX_LENGTH`: of a read,
+   * the range read; of a write, the text the write would have answered. It is the `count` a
+   * caller's `length` refusal is handed. Absent for every other constraint. The message states the
+   * bound and not the count.
+   */
+  declare readonly count?: number;
+
+  constructor(constraint: DurationConstraint, message: string, bound?: number, count?: number) {
     super(message);
     this.constraint = constraint;
     if (bound !== undefined) {
       this.bound = bound;
+    }
+    if (count !== undefined) {
+      this.count = count;
     }
   }
 }
@@ -499,20 +510,31 @@ export class PeriodConstraintError extends RangeError {
    */
   declare readonly bound?: number;
 
-  constructor(constraint: PeriodConstraint, message: string, bound?: number) {
+  /**
+   * The length of the text refused, in code points, for `MIN_LENGTH` and `MAX_LENGTH`: of a read,
+   * the range read; of a write, the text the write would have answered. It is the `count` a
+   * caller's `length` refusal is handed. Absent for every other constraint. The message states the
+   * bound and not the count.
+   */
+  declare readonly count?: number;
+
+  constructor(constraint: PeriodConstraint, message: string, bound?: number, count?: number) {
     super(message);
     this.constraint = constraint;
     if (bound !== undefined) {
       this.bound = bound;
+    }
+    if (count !== undefined) {
+      this.count = count;
     }
   }
 }
 
 /**
  * Every refusal the library's read refusals of a date, a time and a date-time answer: its syntax,
- * constraint and limit errors, and no other. {@link isDateTimeParserError} stands for catching them all, and
- * `instanceof` tells them apart. A minor version may add a kind, so a caller that matches every
- * kind keeps a default case. {@link DateTimeTextError}, a writer's, is none of them.
+ * constraint and limit errors, and no other. {@link isDateTimeParserError} stands for catching them
+ * all, and `instanceof` tells them apart. A minor version may add a kind, so a caller that matches
+ * every kind keeps a default case. {@link DateTimeTextError}, a writer's, is none of them.
  */
 export type DateTimeParserError =
   | DateTimeSyntaxError
@@ -523,9 +545,9 @@ export type DateTimeParserError =
 
 /**
  * Every refusal the library's read refusals of a duration and a period answer: its syntax,
- * constraint and limit errors, and no other. {@link isSpanParserError} stands for catching them all, and `instanceof`
- * tells them apart. A minor version may add a kind, so a caller that matches every kind keeps a
- * default case. {@link SpanTextError}, a writer's, is none of them.
+ * constraint and limit errors, and no other. {@link isSpanParserError} stands for catching them
+ * all, and `instanceof` tells them apart. A minor version may add a kind, so a caller that matches
+ * every kind keeps a default case. {@link SpanTextError}, a writer's, is none of them.
  */
 export type SpanParserError =
   SpanSyntaxError | DurationConstraintError | PeriodConstraintError | SpanLimitError;

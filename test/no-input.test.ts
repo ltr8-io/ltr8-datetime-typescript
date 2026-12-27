@@ -483,7 +483,7 @@ describe('a value refused by an option', () => {
         const error = thrown(() => read(given));
         expect(error).toBeInstanceOf(type);
         expect((error as DateConstraintError).constraint).toBe(constraint);
-        const bound = LENGTHS.includes(constraint) ? ['bound'] : [];
+        const bound = LENGTHS.includes(constraint) ? ['bound', 'count'] : [];
         expectNothingOf(error, text, [...CONSTRAINT_KEYS, ...bound]);
         expectDataOfNothing(refusalOf({ read }, given), text, ['constraint', ...bound]);
       }
@@ -495,20 +495,22 @@ describe('a value refused by an option', () => {
     for (const given of bothForms(long)) {
       const error = thrown(() => STANDARD_DURATION_FORMAT.read(given));
       expect(error).toBeInstanceOf(DurationConstraintError);
-      expectNothingOf(error, long, [...CONSTRAINT_KEYS, 'bound']);
+      expectNothingOf(error, long, [...CONSTRAINT_KEYS, 'bound', 'count']);
       expectDataOfNothing(refusalOf(STANDARD_DURATION_FORMAT, given), long, [
         'constraint',
         'bound',
+        'count',
       ]);
     }
     const months = `P${'4857'.repeat(20)}M`;
     for (const given of bothForms(months)) {
       const error = thrown(() => STANDARD_PERIOD_FORMAT.read(given));
       expect(error).toBeInstanceOf(PeriodConstraintError);
-      expectNothingOf(error, months, [...CONSTRAINT_KEYS, 'bound']);
+      expectNothingOf(error, months, [...CONSTRAINT_KEYS, 'bound', 'count']);
       expectDataOfNothing(refusalOf(STANDARD_PERIOD_FORMAT, given), months, [
         'constraint',
         'bound',
+        'count',
       ]);
     }
   });

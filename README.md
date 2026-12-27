@@ -122,7 +122,8 @@ making a format; the first is what the factory throws.
 
 Each read reads `from` to `to` of the text it is given, the whole where they are not given. An
 index is into the text given, from its start and not from `from`: UTF-16 units of a string and
-octets of a `Uint8Array`. A range that is not one of the text is a `RangeError`.
+octets of a `Uint8Array`. A range that is not one of the text is a `RangeError`, and so is a `null`
+bound: only `undefined` leaves `from` or `to` unset.
 
 | Read                                                 | Answers                                               |
 | ---------------------------------------------------- | ----------------------------------------------------- |
@@ -169,10 +170,16 @@ spell, a year outside 0000 to 9999, a duration past 2^63 - 1 nanoseconds or a pe
 32-bit count of months, is refused next, as a `DateTimeTextError` or a `SpanTextError`. Then the
 options judge the value, in the order a read judges a text.
 
-`isWritable` and its like, as `isValid`, never throw for what they are given. Each answers `false`
-of a value refused, a part no value has included, and of what is no value, no parts or no string:
-`undefined`, `null`, an array, an object that lacks a field, or a field of the wrong type, a
-`bigint` where a `number` belongs or the reverse, where the write of the same throws a `TypeError`.
+`isWritable` and its like, as `isValid`, never throw for the value they are given, but what the
+caller's own code throws: a getter of its own, or a revoked `Proxy`, throws through them, and they
+catch nothing. Each answers `false` of a value refused, a part no value has included, and of what
+is no value, no parts or no string: `undefined`, `null`, an array, an object that lacks a field, or
+a field of the wrong type, a `bigint` where a `number` belongs or the reverse, where the write of
+the same throws a `TypeError`.
+
+A check and a write read each field of the value once, into a copy, and judge and spell the copy
+alone. A getter that answers otherwise on a second read changes nothing: what the check admits,
+the write writes as the same first answers, and its read gives them back.
 
 `writeInstant` writes the instant's date-time at UTC, its offset of zero the unknown local offset
 or a known 0 as `zeroOffset` says, and spelled as `zReading` spells it: `Z` by default, and under
@@ -210,17 +217,21 @@ A text longer than the greatest bound is for a reader of one's own.
 
 A text past the bound is refused before any of it is read, so it may be a span or not. It is refused
 for the constraint `MAX_LENGTH`: a `DurationConstraintError` or a `PeriodConstraintError`, whose
-`bound` is the `maxLength` it was held to and whose message says
-`the text is longer than maxLength, 64 code points`. `minLength`, 0 where unset, refuses a shorter
-text as `MIN_LENGTH`, its `bound` the `minLength`. No other constraint error has a `bound`. A text
-written is held to the same bounds, and a value whose text is past them is refused to write.
+`bound` is the `maxLength` it was held to, whose `count` is the text's length in code points, and
+whose message says `the text is longer than maxLength, 64 code points`. `minLength`, 0 where unset,
+refuses a shorter text as `MIN_LENGTH`, its `bound` the `minLength`. No other constraint error has a
+`bound` or a `count`. A text written is held to the same bounds, and a value whose text is past them
+is refused to write, its `count` the length of the text the write would have answered. The `count`
+is the figure a caller's `length` refusal is handed.
 
 ### A caller's refusal
 
 A format refuses through its `readRefusal` and `writeRefusal`, whose methods answer the error to
 throw. `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's, which answer the
 errors of What it refuses, and are the refusals of a format given none. A refusal given is checked
-where the format is made, and one that lacks a method is a `TypeError`.
+where the format is made, and one that lacks a method is a `TypeError`. Each interface,
+`DateReadRefusal` and its like, declares its members as methods, so a caller's refusal may take a
+narrower parameter, a `string` where it reads no octets.
 
 | Method                           | Of                                        | Handed after the read's `(text, from, to, format)`, or a write's `(text, format)` |
 | -------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------- |
@@ -275,7 +286,9 @@ or reads it with another reader:
 | `MAGNITUDE`       | a duration                      | `2n ** 63n - 1n` nanoseconds, whatever its sign | the first digit of the component that passes it |
 | `MONTHS_RANGE`    | a period                        | `2n ** 31n - 1n`, or `-(2n ** 31n)` below zero  | the first digit of the component that passes it |
 
-A span's `bound` is a `bigint`, since a magnitude's figure is past 2^53 - 1. A date meets no limit.
+A span's `bound` is a `bigint`, since a magnitude's figure is past 2^53 - 1, and so `FRACTION_LENGTH`
+of a duration is `9n` where that of a time or a date-time is the `number` 9, as 1.0.0 had them. A
+date meets no limit.
 
 `DateTimeParserError` is the union of every error the library's read refusal of a date, a time or a
 date-time answers: `DateTimeSyntaxError`, `DateConstraintError`, `TimeConstraintError`,

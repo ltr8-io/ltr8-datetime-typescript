@@ -13,7 +13,6 @@ import {
   answered,
   checkedValue,
   expectedAt,
-  fieldsOf,
   integerFault,
   isFault,
   readsOf,
@@ -46,7 +45,7 @@ import {
 } from './options.js';
 import { scanPeriod, spanDetail, type SpanScanFault, type SpanScanLimit } from './spanGrammar.js';
 import { writePeriod } from './text.js';
-import { FEWEST_MONTHS, isPeriodTyped, MOST_MONTHS, periodFault, type Period } from './values.js';
+import { fieldOf, FEWEST_MONTHS, MOST_MONTHS, periodFault, type Period } from './values.js';
 
 /** A bound or the step of a period, which a bound fault names. */
 export type PeriodBoundConstraint = Exclude<PeriodConstraint, LengthConstraint>;
@@ -87,16 +86,16 @@ export type PeriodValue<T> = (months: number) => T;
 
 /** What a read of a {@link PeriodFormat} throws, as `DurationReadRefusal` is to a duration. */
 export interface PeriodReadRefusal {
-  readonly syntax: (
+  syntax(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: PeriodFormat,
     reason: SpanSyntaxReason,
     index: number,
-  ) => Error;
+  ): Error;
 
-  readonly length: (
+  length(
     text: string | Uint8Array,
     from: number,
     to: number,
@@ -104,19 +103,19 @@ export interface PeriodReadRefusal {
     constraint: LengthConstraint,
     count: number,
     bound: number,
-  ) => Error;
+  ): Error;
 
   /** The error for a period a bound refuses, or `multipleOf`: `bound` is the bound or step. */
-  readonly bound: (
+  bound(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: PeriodFormat,
     constraint: PeriodBoundConstraint,
     bound: Period,
-  ) => Error;
+  ): Error;
 
-  readonly limit: (
+  limit(
     text: string | Uint8Array,
     from: number,
     to: number,
@@ -124,45 +123,29 @@ export interface PeriodReadRefusal {
     limit: SpanLimit,
     bound: bigint,
     index: number,
-  ) => Error;
+  ): Error;
 }
 
 /** What a write of a {@link PeriodFormat} throws, as `DurationWriteRefusal` is to a duration. */
 export interface PeriodWriteRefusal {
-  readonly syntax: (
-    text: string,
-    format: PeriodFormat,
-    reason: SpanSyntaxReason,
-    index: number,
-  ) => Error;
+  syntax(text: string, format: PeriodFormat, reason: SpanSyntaxReason, index: number): Error;
 
-  readonly length: (
-    format: PeriodFormat,
-    constraint: LengthConstraint,
-    count: number,
-    bound: number,
-  ) => Error;
+  length(format: PeriodFormat, constraint: LengthConstraint, count: number, bound: number): Error;
 
-  readonly bound: (
+  bound(
     text: string,
     format: PeriodFormat,
     constraint: PeriodBoundConstraint,
     bound: Period,
-  ) => Error;
+  ): Error;
 
-  readonly limit: (
-    text: string,
-    format: PeriodFormat,
-    limit: SpanLimit,
-    bound: bigint,
-    index: number,
-  ) => Error;
+  limit(text: string, format: PeriodFormat, limit: SpanLimit, bound: bigint, index: number): Error;
 
   /**
    * The error for a period the form cannot spell, for `reason`: months outside -2147483648 to
    * 2147483647. It is handed nothing of the period, and is judged before every option.
    */
-  readonly unwritable: (format: PeriodFormat, reason: SpanTextReason) => Error;
+  unwritable(format: PeriodFormat, reason: SpanTextReason): Error;
 }
 
 /**
@@ -247,7 +230,9 @@ export interface PeriodFormat {
   /**
    * Whether {@link write} would write `period`: false too for months that are no integer, and for
    * what is no period by its types, where {@link write} throws a `TypeError`, as a `bigint` of
-   * months is. It never throws, and nor do {@link isWritableParts} and {@link isWritableString}.
+   * months is. It reads each field of the value once, and judges that copy. It throws nothing for
+   * the value it is given, but what the caller's own code throws, and catches nothing; and {@link
+   * isWritableParts} and {@link isWritableString} throw nothing.
    */
   readonly isWritable: (period: Period) => boolean;
 
@@ -288,9 +273,9 @@ export const PERIOD_READ_REFUSAL: PeriodReadRefusal = Object.freeze({
     _to: number,
     _format: PeriodFormat,
     constraint: LengthConstraint,
-    _count: number,
+    count: number,
     bound: number,
-  ) => lengthError(constraint, bound),
+  ) => lengthError(constraint, count, bound),
   bound: (
     _text: string | Uint8Array,
     _from: number,
@@ -323,8 +308,8 @@ export const PERIOD_WRITE_REFUSAL: PeriodWriteRefusal = Object.freeze({
         expectedAt(scanned, text, 0, typeof text === 'string' ? text.length : 0, reason, index),
       ),
     ),
-  length: (_format: PeriodFormat, constraint: LengthConstraint, _count: number, bound: number) =>
-    lengthError(constraint, bound),
+  length: (_format: PeriodFormat, constraint: LengthConstraint, count: number, bound: number) =>
+    lengthError(constraint, count, bound),
   bound: (_text: string, _format: PeriodFormat, constraint: PeriodBoundConstraint, bound: Period) =>
     boundError(constraint, bound),
   limit: (_text: string, _format: PeriodFormat, limit: SpanLimit, bound: bigint, index: number) =>
@@ -332,11 +317,16 @@ export const PERIOD_WRITE_REFUSAL: PeriodWriteRefusal = Object.freeze({
   unwritable: (_format: PeriodFormat, reason: SpanTextReason) => new SpanTextError(reason),
 });
 
-function lengthError(constraint: LengthConstraint, bound: number): PeriodConstraintError {
+function lengthError(
+  constraint: LengthConstraint,
+  count: number,
+  bound: number,
+): PeriodConstraintError {
   return new PeriodConstraintError(
     constraint,
     lengthRefusal(constraint, { minLength: bound, maxLength: bound }),
     bound,
+    count,
   );
 }
 
@@ -559,8 +549,13 @@ export function periodFormat(options: PeriodFormatOptions = {}): PeriodFormat {
     readString: reads.readString,
     tryReadString: reads.tryReadString,
     isValid: reads.isValid,
-    write: (period: Period) =>
-      written(checkedMonths(fieldsOf(period, 'period').months, 'period.months')),
+    write: (period: Period) => {
+      const months = fieldOf(period, 'period', 'months', 'number');
+      if (typeof months === 'string') {
+        throw new TypeError(months);
+      }
+      return written(checkedMonths(months, 'period.months'));
+    },
     writeParts: (months: number) => written(checkedMonths(months, 'months')),
     writeString: (text: string) => {
       if (typeof text !== 'string') {
@@ -587,7 +582,10 @@ export function periodFormat(options: PeriodFormatOptions = {}): PeriodFormat {
       }
       throw writeRefusal.bound(text, format, fault.constraint, fault.bound);
     },
-    isWritable: (period: Period) => isPeriodTyped(period) && writable(period.months),
+    isWritable: (period: Period) => {
+      const months = fieldOf(period, 'period', 'months', 'number');
+      return typeof months !== 'string' && writable(months);
+    },
     isWritableParts: (months: number) => typeof months === 'number' && writable(months),
     isWritableString: (text: string) =>
       typeof text === 'string' && judge(text, false) !== undefined,

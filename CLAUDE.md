@@ -227,8 +227,8 @@ Each is easy to break silently; the test that holds it is named.
 - **A duration is nanoseconds within 2^63 - 1 and a period months within 32 bits**, zero is never
   negative, and no calendar turns one into the other (`span-reason.test.ts`, `limit.test.ts`).
 - **A span's text of a length the options refuse is refused before any of it is read**, as a
-  constraint whose `bound` is the length it was held to, and with no value; no other constraint has
-  a `bound`. A length counts code points, a lone surrogate and each maximal subpart of octets that
+  constraint whose `bound` is the length it was held to and whose `count` is the text's length in
+  code points, and with no value; no other constraint has a `bound` or a `count`. A length counts code points, a lone surrogate and each maximal subpart of octets that
   is not UTF-8 counting one, so that every port refuses the same texts, and by default is at
   most 64. A write is held to the same bounds. A date, a time and a date-time are as long as their
   form is (`length.test.ts`).
@@ -241,9 +241,10 @@ Each is easy to break silently; the test that holds it is named.
 - **A write of parts judges a part no value has first, a `RangeError` or a `TypeError`, then what
   the form cannot spell, then the options**, in the order a read judges them (`format.test.ts`,
   `text.test.ts`).
-- **A check never throws for what it is given**: `isWritable` and its like answer `false` for what
-  is no value, no parts or no string, where the write of the same throws a `TypeError`
-  (`format.test.ts`).
+- **A check never throws for the value it is given, but what the caller's own code throws**:
+  `isWritable` and its like answer `false` for what is no value, no parts or no string, where the
+  write of the same throws a `TypeError`, and catch nothing. A check and a write read each field
+  once, into a copy, and judge and spell the copy alone (`format.test.ts`).
 - **Options no format can be made with are every violation, in the order a format judges them**, and
   the first is what the factory throws (`parser.test.ts`, `span-parser.test.ts`).
 - **A refusal holds nothing of the input**, and is safe to log: no message, field or cause of a

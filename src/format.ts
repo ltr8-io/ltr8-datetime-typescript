@@ -33,8 +33,12 @@ export function rangeOf(
   from: number | undefined,
   to: number | undefined,
 ): readonly [number, number] {
-  const start = from ?? 0;
-  const end = to ?? text.length;
+  // Only `undefined` is an absent bound: `null` is no integer, and is refused below, where `??`
+  // would take it for 0 or for the text's length.
+  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+  const start = from === undefined ? 0 : from;
+  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+  const end = to === undefined ? text.length : to;
   if (!(Number.isInteger(start) && Number.isInteger(end) && 0 <= start && start <= end)) {
     throw new RangeError('from and to must be integers with 0 <= from <= to');
   }
@@ -45,7 +49,9 @@ export function rangeOf(
   return [start + 0, end + 0];
 }
 
-/** `from` to `to` of `text`: the text itself where the range is all of it, else a slice or a view. */
+/**
+ * `from` to `to` of `text`: the text itself where the range is all of it, else a slice or a view.
+ */
 export function part(text: string | Uint8Array, from: number, to: number): string | Uint8Array {
   if (from === 0 && to === text.length) {
     return text;
@@ -316,7 +322,9 @@ export interface BoundFault<C extends string, V> {
   readonly bound: V;
 }
 
-/** Whether what a judgement answered is a refusal of one of the kinds the scanners and options give. */
+/**
+ * Whether what a judgement answered is a refusal of one of the kinds the scanners and options give.
+ */
 export function isFault(judged: object): boolean {
   return (
     'reason' in judged ||

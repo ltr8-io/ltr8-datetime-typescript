@@ -341,19 +341,33 @@ describe('the bound of a constraint', () => {
       expect(thrownBy(() => reads.read(short))).toMatchObject({
         constraint: 'MIN_LENGTH',
         bound: 3,
+        count: 2,
       });
-      expect(refusalOf(reads, short)).toStrictEqual({ constraint: 'MIN_LENGTH', bound: 3 });
+      expect(refusalOf(reads, short)).toStrictEqual({
+        constraint: 'MIN_LENGTH',
+        bound: 3,
+        count: 2,
+      });
       expect(thrownBy(() => reads.read(long))).toMatchObject({
         constraint: 'MAX_LENGTH',
         bound: 6,
+        count: 7,
       });
-      expect(refusalOf(reads, long)).toStrictEqual({ constraint: 'MAX_LENGTH', bound: 6 });
+      expect(refusalOf(reads, long)).toStrictEqual({
+        constraint: 'MAX_LENGTH',
+        bound: 6,
+        count: 7,
+      });
     }
     const long = `P${'0'.repeat(64)}1M`;
-    expect(thrownBy(() => STANDARD_PERIOD_FORMAT.read(long))).toMatchObject({ bound: 64 });
+    expect(thrownBy(() => STANDARD_PERIOD_FORMAT.read(long))).toMatchObject({
+      bound: 64,
+      count: 67,
+    });
     expect(refusalOf(STANDARD_PERIOD_FORMAT, long)).toStrictEqual({
       constraint: 'MAX_LENGTH',
       bound: 64,
+      count: 67,
     });
   });
 
@@ -374,9 +388,11 @@ describe('the bound of a constraint', () => {
       const error = thrownBy(() => reads.read(text));
       expect(error, text).toHaveProperty('constraint');
       expect('bound' in (error as object), text).toBe(false);
+      expect('count' in (error as object), text).toBe(false);
       const answered = refusalOf(reads, text);
       expect(answered, text).toHaveProperty('constraint');
       expect('bound' in (answered ?? {}), text).toBe(false);
+      expect('count' in (answered ?? {}), text).toBe(false);
     }
   });
 });

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { codePointLength } from '@ltr8/unicode-units';
 import { describe, expect, it } from 'vitest';
 import {
   DurationConstraintError,
@@ -92,7 +93,7 @@ function thrownBy(run: () => unknown): unknown {
 
 /**
  * Holds each read to refusing `text` for `constraint`, with the length it was held to as its
- * bound, and with no value and no index.
+ * bound and its own length in code points as its count, and with no value and no index.
  */
 function expectRefused(
   format: Format,
@@ -101,15 +102,16 @@ function expectRefused(
   constraint: string,
   bound: number,
 ): void {
+  const count = codePointLength(text);
   const answered = refusalOf(reads, text);
-  expect(answered).toStrictEqual({ constraint, bound });
+  expect(answered).toStrictEqual({ constraint, bound, count });
   expect(Object.isFrozen(answered)).toBe(true);
   expect(reads.tryRead(text)).toBeUndefined();
   expect(reads.isValid(text)).toBe(false);
   const error = thrownBy(() => reads.read(text));
   expect(error).toBeInstanceOf(format.error);
   expect(error).toBeInstanceOf(RangeError);
-  expect(error).toMatchObject({ constraint, bound });
+  expect(error).toMatchObject({ constraint, bound, count });
   expect(error).not.toHaveProperty('index');
   expect(error).not.toHaveProperty(format.held);
 }
@@ -280,7 +282,11 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
 describe('a length', () => {
   it('is judged before every other option, of a text read and of the text a write spells', () => {
     const format = durationFormat({ maxLength: 6, max: duration(0n) });
-    expect(refusalOf(format, 'PT0001S')).toStrictEqual({ constraint: 'MAX_LENGTH', bound: 6 });
+    expect(refusalOf(format, 'PT0001S')).toStrictEqual({
+      constraint: 'MAX_LENGTH',
+      bound: 6,
+      count: 7,
+    });
     expect(refusalOf(format, 'PT001S')).toStrictEqual({ constraint: 'MAX' });
     // A write judges the length of the one text it spells, which 1.0's violation, of a value
     // alone, did not.

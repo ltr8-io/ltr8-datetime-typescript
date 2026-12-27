@@ -11,7 +11,6 @@ import {
   answered,
   checkedValue,
   expectedAt,
-  fieldsOf,
   integerFault,
   isFault,
   partFault,
@@ -37,8 +36,8 @@ import { writeDate } from './text.js';
 import {
   areNumbers,
   dateFault,
+  dateOf,
   dateOrder,
-  isDateTyped,
   lengthOfMonth,
   type PlainDate,
 } from './values.js';
@@ -84,24 +83,24 @@ export interface DateReadRefusal {
    * The error for `from` to `to` of `text`, which is no date, for `reason` at `index`: an index
    * into `text`, not into the range.
    */
-  readonly syntax: (
+  syntax(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: DateFormat,
     reason: DateTimeSyntaxReason,
     index: number,
-  ) => Error;
+  ): Error;
 
   /** The error for `from` to `to` of `text`, a date the bound `constraint` refuses, `bound`. */
-  readonly bound: (
+  bound(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: DateFormat,
     constraint: DateConstraint,
     bound: PlainDate,
-  ) => Error;
+  ): Error;
 }
 
 /**
@@ -116,26 +115,16 @@ export interface DateWriteRefusal {
    * The error for `text`, given to {@link DateFormat.writeString}, which is no date, for `reason`
    * at `index`. Only a write of a string reaches it.
    */
-  readonly syntax: (
-    text: string,
-    format: DateFormat,
-    reason: DateTimeSyntaxReason,
-    index: number,
-  ) => Error;
+  syntax(text: string, format: DateFormat, reason: DateTimeSyntaxReason, index: number): Error;
 
   /** The error for `text`, a date the bound `constraint` refuses, `bound`. */
-  readonly bound: (
-    text: string,
-    format: DateFormat,
-    constraint: DateConstraint,
-    bound: PlainDate,
-  ) => Error;
+  bound(text: string, format: DateFormat, constraint: DateConstraint, bound: PlainDate): Error;
 
   /**
    * The error for a date the form cannot spell, for `reason`: a year outside 0000 to 9999. It is
    * handed nothing of the date, and is judged before every option.
    */
-  readonly unwritable: (format: DateFormat, reason: DateTimeTextReason) => Error;
+  unwritable(format: DateFormat, reason: DateTimeTextReason): Error;
 }
 
 /**
@@ -236,14 +225,18 @@ export interface DateFormat {
 
   /**
    * Whether {@link write} would write `date`: false too for a date no value is, month 13, and for
-   * what is no date by its types, where {@link write} throws a `TypeError`. It never throws.
+   * what is no date by its types, where {@link write} throws a `TypeError`. It reads each field of
+   * the value once, and judges that copy. It throws nothing for the value it is given, but what the
+   * caller's own code throws, and catches nothing.
    */
   readonly isWritable: (date: PlainDate) => boolean;
 
   /** Whether {@link writeParts} would write the parts, as {@link isWritable} answers. */
   readonly isWritableParts: (year: number, month: number, day: number) => boolean;
 
-  /** Whether {@link writeString} would write `text`: false for what is no string. It never throws. */
+  /**
+   * Whether {@link writeString} would write `text`: false for what is no string. It throws nothing.
+   */
   readonly isWritableString: (text: string) => boolean;
 }
 
@@ -461,9 +454,12 @@ export function dateFormat(options: DateFormatOptions = {}): DateFormat {
     tryReadString: reads.tryReadString,
     isValid: reads.isValid,
     write: (date: PlainDate) => {
-      const fields = fieldsOf(date, 'date');
-      checked(fields.year, fields.month, fields.day, 'date.');
-      return written(date.year, date.month, date.day);
+      const read = dateOf(date, 'date');
+      if (typeof read === 'string') {
+        throw new TypeError(read);
+      }
+      checked(read.year, read.month, read.day, 'date.');
+      return written(read.year, read.month, read.day);
     },
     writeParts: (year: number, month: number, day: number) => {
       checked(year, month, day, '');
@@ -482,10 +478,14 @@ export function dateFormat(options: DateFormatOptions = {}): DateFormat {
       }
       return text;
     },
-    isWritable: (date: PlainDate) =>
-      isDateTyped(date) &&
-      partsFault(date.year, date.month, date.day, 'date.') === undefined &&
-      writable(date.year, date.month, date.day),
+    isWritable: (date: PlainDate) => {
+      const read = dateOf(date, 'date');
+      return (
+        typeof read !== 'string' &&
+        partsFault(read.year, read.month, read.day, 'date.') === undefined &&
+        writable(read.year, read.month, read.day)
+      );
+    },
     isWritableParts: (year: number, month: number, day: number) =>
       areNumbers(year, month, day) &&
       partsFault(year, month, day, '') === undefined &&

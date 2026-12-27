@@ -31,6 +31,7 @@ export interface Refused {
   readonly detail?: string;
   readonly limit?: string;
   readonly bound?: number | bigint;
+  readonly count?: number;
   readonly constraint?: string;
   readonly unwritable?: string;
 }
@@ -55,6 +56,7 @@ export function refusalIn(thrown: unknown): Refused {
     return Object.freeze({
       constraint: thrown.constraint,
       ...(thrown.bound === undefined ? {} : { bound: thrown.bound }),
+      ...(thrown.count === undefined ? {} : { count: thrown.count }),
     });
   }
   if (

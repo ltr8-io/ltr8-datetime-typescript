@@ -13,7 +13,6 @@ import {
   answered,
   checkedValue,
   expectedAt,
-  fieldsOf,
   isFault,
   readsOf,
   scannerText,
@@ -48,7 +47,7 @@ import {
 } from './options.js';
 import { scanDuration, spanDetail, type SpanScanFault, type SpanScanLimit } from './spanGrammar.js';
 import { writeDuration } from './text.js';
-import { durationFault, isDurationTyped, LONGEST_NANOSECONDS, type Duration } from './values.js';
+import { durationFault, fieldOf, LONGEST_NANOSECONDS, type Duration } from './values.js';
 
 /** A bound or the step of a duration, which a bound fault names. */
 export type DurationBoundConstraint = Exclude<
@@ -100,21 +99,21 @@ export type DurationValue<T> = (nanoseconds: bigint) => T;
 
 /** What a read of a {@link DurationFormat} throws, as `TimeReadRefusal` is to a time. */
 export interface DurationReadRefusal {
-  readonly syntax: (
+  syntax(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: DurationFormat,
     reason: SpanSyntaxReason,
     index: number,
-  ) => Error;
+  ): Error;
 
   /**
    * The error for a range whose length `constraint` refuses, judged before the text is read.
    * `count` is the range's length in code points, counted only for the refusal, and `bound` the
    * format's `minLength` or `maxLength`.
    */
-  readonly length: (
+  length(
     text: string | Uint8Array,
     from: number,
     to: number,
@@ -122,28 +121,28 @@ export interface DurationReadRefusal {
     constraint: LengthConstraint,
     count: number,
     bound: number,
-  ) => Error;
+  ): Error;
 
   /** The error for a duration a bound refuses, or `multipleOf`: `bound` is the bound or step. */
-  readonly bound: (
+  bound(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: DurationFormat,
     constraint: DurationBoundConstraint,
     bound: Duration,
-  ) => Error;
+  ): Error;
 
-  readonly fractionDigits: (
+  fractionDigits(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: DurationFormat,
     bound: number,
-  ) => Error;
+  ): Error;
 
   /** The error for a range that passes `limit`, of the figure `bound`, at `index` into `text`. */
-  readonly limit: (
+  limit(
     text: string | Uint8Array,
     from: number,
     to: number,
@@ -151,51 +150,41 @@ export interface DurationReadRefusal {
     limit: SpanLimit,
     bound: bigint,
     index: number,
-  ) => Error;
+  ): Error;
 }
 
 /** What a write of a {@link DurationFormat} throws, as `DateWriteRefusal` is to a date. */
 export interface DurationWriteRefusal {
-  readonly syntax: (
-    text: string,
-    format: DurationFormat,
-    reason: SpanSyntaxReason,
-    index: number,
-  ) => Error;
+  syntax(text: string, format: DurationFormat, reason: SpanSyntaxReason, index: number): Error;
 
   /**
    * The error for a write whose text's length `constraint` refuses. It is handed no text, only
    * `count`, the length of the text the write would answer, and `bound`.
    */
-  readonly length: (
-    format: DurationFormat,
-    constraint: LengthConstraint,
-    count: number,
-    bound: number,
-  ) => Error;
+  length(format: DurationFormat, constraint: LengthConstraint, count: number, bound: number): Error;
 
-  readonly bound: (
+  bound(
     text: string,
     format: DurationFormat,
     constraint: DurationBoundConstraint,
     bound: Duration,
-  ) => Error;
+  ): Error;
 
-  readonly fractionDigits: (text: string, format: DurationFormat, bound: number) => Error;
+  fractionDigits(text: string, format: DurationFormat, bound: number): Error;
 
-  readonly limit: (
+  limit(
     text: string,
     format: DurationFormat,
     limit: SpanLimit,
     bound: bigint,
     index: number,
-  ) => Error;
+  ): Error;
 
   /**
    * The error for a duration the form cannot spell, for `reason`: a magnitude past 2^63 - 1
    * nanoseconds. It is handed nothing of the duration, and is judged before every option.
    */
-  readonly unwritable: (format: DurationFormat, reason: SpanTextReason) => Error;
+  unwritable(format: DurationFormat, reason: SpanTextReason): Error;
 }
 
 /**
@@ -281,8 +270,10 @@ export interface DurationFormat {
 
   /**
    * Whether {@link write} would write `duration`: false too for what is no duration by its types,
-   * where {@link write} throws a `TypeError`, as a `number` of nanoseconds is. It never throws, and
-   * nor do {@link isWritableParts} and {@link isWritableString}.
+   * where {@link write} throws a `TypeError`, as a `number` of nanoseconds is. It reads each field
+   * of the value once, and judges that copy. It throws nothing for the value it is given, but what
+   * the caller's own code throws, and catches nothing; and {@link isWritableParts} and {@link
+   * isWritableString} throw nothing.
    */
   readonly isWritable: (duration: Duration) => boolean;
 
@@ -323,9 +314,9 @@ export const DURATION_READ_REFUSAL: DurationReadRefusal = Object.freeze({
     _to: number,
     _format: DurationFormat,
     constraint: LengthConstraint,
-    _count: number,
+    count: number,
     bound: number,
-  ) => lengthError(constraint, bound),
+  ) => lengthError(constraint, count, bound),
   bound: (
     _text: string | Uint8Array,
     _from: number,
@@ -365,8 +356,8 @@ export const DURATION_WRITE_REFUSAL: DurationWriteRefusal = Object.freeze({
         expectedAt(scanned, text, 0, typeof text === 'string' ? text.length : 0, reason, index),
       ),
     ),
-  length: (_format: DurationFormat, constraint: LengthConstraint, _count: number, bound: number) =>
-    lengthError(constraint, bound),
+  length: (_format: DurationFormat, constraint: LengthConstraint, count: number, bound: number) =>
+    lengthError(constraint, count, bound),
   bound: (
     _text: string,
     _format: DurationFormat,
@@ -379,12 +370,16 @@ export const DURATION_WRITE_REFUSAL: DurationWriteRefusal = Object.freeze({
   unwritable: (_format: DurationFormat, reason: SpanTextReason) => new SpanTextError(reason),
 });
 
-function lengthError(constraint: LengthConstraint, bound: number): DurationConstraintError {
+function lengthError(
+  constraint: LengthConstraint,
+  count: number,
+  bound: number,
+): DurationConstraintError {
   const lengths =
     constraint === 'MIN_LENGTH'
       ? { minLength: bound, maxLength: bound }
       : { minLength: 0, maxLength: bound };
-  return new DurationConstraintError(constraint, lengthRefusal(constraint, lengths), bound);
+  return new DurationConstraintError(constraint, lengthRefusal(constraint, lengths), bound, count);
 }
 
 function boundError(constraint: DurationBoundConstraint, bound: Duration): DurationConstraintError {
@@ -642,10 +637,13 @@ export function durationFormat(options: DurationFormatOptions = {}): DurationFor
     readString: reads.readString,
     tryReadString: reads.tryReadString,
     isValid: reads.isValid,
-    write: (duration: Duration) =>
-      written(
-        checkedNanoseconds(fieldsOf(duration, 'duration').nanoseconds, 'duration.nanoseconds'),
-      ),
+    write: (duration: Duration) => {
+      const nanoseconds = fieldOf(duration, 'duration', 'nanoseconds', 'bigint');
+      if (typeof nanoseconds === 'string') {
+        throw new TypeError(nanoseconds);
+      }
+      return written(nanoseconds);
+    },
     writeParts: (nanoseconds: bigint) => written(checkedNanoseconds(nanoseconds, 'nanoseconds')),
     writeString: (text: string) => {
       if (typeof text !== 'string') {
@@ -675,7 +673,10 @@ export function durationFormat(options: DurationFormatOptions = {}): DurationFor
       }
       throw writeRefusal.bound(text, format, fault.constraint, fault.bound);
     },
-    isWritable: (duration: Duration) => isDurationTyped(duration) && writable(duration.nanoseconds),
+    isWritable: (duration: Duration) => {
+      const nanoseconds = fieldOf(duration, 'duration', 'nanoseconds', 'bigint');
+      return typeof nanoseconds !== 'string' && writable(nanoseconds);
+    },
     isWritableParts: (nanoseconds: bigint) =>
       typeof nanoseconds === 'bigint' && writable(nanoseconds),
     isWritableString: (text: string) =>

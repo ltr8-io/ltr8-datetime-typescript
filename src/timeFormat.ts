@@ -16,7 +16,6 @@ import {
   answered,
   checkedValue,
   expectedAt,
-  fieldsOf,
   isFault,
   partFault,
   readsOf,
@@ -46,10 +45,10 @@ import { writeTime } from './text.js';
 import {
   areNumbers,
   isFlag,
-  isTimeTyped,
   nanoOfSecond,
   timeCopy,
   timeFault,
+  timeOf,
   timeOrder,
   zReadingOf,
   zReadingShown,
@@ -114,36 +113,36 @@ export type TimeValue<T> = (
  */
 export interface TimeReadRefusal {
   /** The error for a range that is no time, for `reason` at `index`, an index into `text`. */
-  readonly syntax: (
+  syntax(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: TimeFormat,
     reason: DateTimeSyntaxReason,
     index: number,
-  ) => Error;
+  ): Error;
 
   /** The error for a range whose time the bound `constraint` refuses, `bound`. */
-  readonly bound: (
+  bound(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: TimeFormat,
     constraint: TimeBoundConstraint,
     bound: OffsetTime,
-  ) => Error;
+  ): Error;
 
   /** The error for a range whose time is no whole number of 10^-`bound` seconds. */
-  readonly fractionDigits: (
+  fractionDigits(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: TimeFormat,
     bound: number,
-  ) => Error;
+  ): Error;
 
   /** The error for a range that passes `limit`, of the figure `bound`, at `index` into `text`. */
-  readonly limit: (
+  limit(
     text: string | Uint8Array,
     from: number,
     to: number,
@@ -151,7 +150,7 @@ export interface TimeReadRefusal {
     limit: DateTimeLimit,
     bound: number,
     index: number,
-  ) => Error;
+  ): Error;
 }
 
 /**
@@ -162,32 +161,27 @@ export interface TimeReadRefusal {
  */
 export interface TimeWriteRefusal {
   /** The error for a string given to `writeString` that is no time. */
-  readonly syntax: (
-    text: string,
-    format: TimeFormat,
-    reason: DateTimeSyntaxReason,
-    index: number,
-  ) => Error;
+  syntax(text: string, format: TimeFormat, reason: DateTimeSyntaxReason, index: number): Error;
 
   /** The error for `text`, a time the bound `constraint` refuses, `bound`. */
-  readonly bound: (
+  bound(
     text: string,
     format: TimeFormat,
     constraint: TimeBoundConstraint,
     bound: OffsetTime,
-  ) => Error;
+  ): Error;
 
   /** The error for `text`, a time that is no whole number of 10^-`bound` seconds. */
-  readonly fractionDigits: (text: string, format: TimeFormat, bound: number) => Error;
+  fractionDigits(text: string, format: TimeFormat, bound: number): Error;
 
   /** The error for a string given to `writeString` that passes `limit`. */
-  readonly limit: (
+  limit(
     text: string,
     format: TimeFormat,
     limit: DateTimeLimit,
     bound: number,
     index: number,
-  ) => Error;
+  ): Error;
 }
 
 /**
@@ -276,8 +270,10 @@ export interface TimeFormat {
 
   /**
    * Whether {@link write} would write `time`: false too for a time no value is, and for what is no
-   * time by its types, where {@link write} throws a `TypeError`. It never throws, and nor does
-   * {@link isWritableParts} or {@link isWritableString}.
+   * time by its types, where {@link write} throws a `TypeError`. It reads each field of the value
+   * once, and judges that copy. It throws nothing for the value it is given, but what the caller's
+   * own code throws, and catches nothing; and {@link isWritableParts} and {@link isWritableString}
+   * throw nothing.
    */
   readonly isWritable: (time: OffsetTime) => boolean;
 
@@ -613,12 +609,15 @@ export function timeFormat(options: TimeFormatOptions = {}): TimeFormat {
     tryReadString: reads.tryReadString,
     isValid: reads.isValid,
     write: (time: OffsetTime) => {
-      fieldsOf(time, 'time');
-      const fault = timeFault(time, 'time');
+      const read = timeOf(time, 'time');
+      if (typeof read === 'string') {
+        throw new TypeError(read);
+      }
+      const fault = timeFault(read, 'time');
       if (fault !== undefined) {
         throw new RangeError(fault);
       }
-      return written(time);
+      return written(read);
     },
     writeParts: (
       hour: number,
@@ -656,8 +655,14 @@ export function timeFormat(options: TimeFormatOptions = {}): TimeFormat {
       }
       throw writeRefusal.bound(text, format, fault.constraint, fault.bound);
     },
-    isWritable: (time: OffsetTime) =>
-      isTimeTyped(time) && timeFault(time, 'time') === undefined && judgeValue(time) === undefined,
+    isWritable: (time: OffsetTime) => {
+      const read = timeOf(time, 'time');
+      return (
+        typeof read !== 'string' &&
+        timeFault(read, 'time') === undefined &&
+        judgeValue(read) === undefined
+      );
+    },
     isWritableParts: (
       hour: number,
       minute: number,

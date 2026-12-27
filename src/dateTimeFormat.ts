@@ -51,10 +51,9 @@ import {
   dateTimeFault,
   dateTimeOrder,
   instantOf,
-  isDateTyped,
+  dateTimeOf,
+  fieldOf,
   isFlag,
-  isInstantTyped,
-  isTimeTyped,
   isZeroOffset,
   lengthOfMonth,
   nanoOfSecond,
@@ -132,33 +131,33 @@ export type DateTimeValue<T> = (
 
 /** What a read of a {@link DateTimeFormat} throws, as `TimeReadRefusal` is to a time. */
 export interface DateTimeReadRefusal {
-  readonly syntax: (
+  syntax(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: DateTimeFormat,
     reason: DateTimeSyntaxReason,
     index: number,
-  ) => Error;
+  ): Error;
 
-  readonly bound: (
+  bound(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: DateTimeFormat,
     constraint: DateTimeBoundConstraint,
     bound: OffsetDateTime,
-  ) => Error;
+  ): Error;
 
-  readonly fractionDigits: (
+  fractionDigits(
     text: string | Uint8Array,
     from: number,
     to: number,
     format: DateTimeFormat,
     bound: number,
-  ) => Error;
+  ): Error;
 
-  readonly limit: (
+  limit(
     text: string | Uint8Array,
     from: number,
     to: number,
@@ -166,7 +165,7 @@ export interface DateTimeReadRefusal {
     limit: DateTimeLimit,
     bound: number,
     index: number,
-  ) => Error;
+  ): Error;
 }
 
 /**
@@ -174,36 +173,31 @@ export interface DateTimeReadRefusal {
  * `unwritable` for a date-time the form cannot spell.
  */
 export interface DateTimeWriteRefusal {
-  readonly syntax: (
-    text: string,
-    format: DateTimeFormat,
-    reason: DateTimeSyntaxReason,
-    index: number,
-  ) => Error;
+  syntax(text: string, format: DateTimeFormat, reason: DateTimeSyntaxReason, index: number): Error;
 
-  readonly bound: (
+  bound(
     text: string,
     format: DateTimeFormat,
     constraint: DateTimeBoundConstraint,
     bound: OffsetDateTime,
-  ) => Error;
+  ): Error;
 
-  readonly fractionDigits: (text: string, format: DateTimeFormat, bound: number) => Error;
+  fractionDigits(text: string, format: DateTimeFormat, bound: number): Error;
 
-  readonly limit: (
+  limit(
     text: string,
     format: DateTimeFormat,
     limit: DateTimeLimit,
     bound: number,
     index: number,
-  ) => Error;
+  ): Error;
 
   /**
    * The error for a date-time, or an instant, the form cannot spell, for `reason`: a year outside
    * 0000 to 9999, of an instant at UTC. It is handed nothing of the value, and is judged before
    * every option.
    */
-  readonly unwritable: (format: DateTimeFormat, reason: DateTimeTextReason) => Error;
+  unwritable(format: DateTimeFormat, reason: DateTimeTextReason): Error;
 }
 
 /**
@@ -310,8 +304,9 @@ export interface DateTimeFormat {
 
   /**
    * Whether {@link write} would write `dateTime`: false too for a date-time no value is, and for
-   * what is no date-time by its types, where {@link write} throws a `TypeError`. It never throws,
-   * and nor does any other check of the format.
+   * what is no date-time by its types, where {@link write} throws a `TypeError`. It reads each
+   * field of the value once, and judges that copy. It throws nothing for the value it is given, but
+   * what the caller's own code throws, and catches nothing, as every other check of the format.
    */
   readonly isWritable: (dateTime: OffsetDateTime) => boolean;
 
@@ -327,7 +322,9 @@ export interface DateTimeFormat {
     unknownOffset?: boolean,
   ) => boolean;
 
-  /** Whether {@link writeInstant} would write `instant`: false for what is no instant by its types. */
+  /**
+   * Whether {@link writeInstant} would write `instant`: false for what is no instant by its types.
+   */
   readonly isWritableInstant: (instant: Instant) => boolean;
 
   readonly isWritableString: (text: string) => boolean;
@@ -596,17 +593,8 @@ function civil(days: number): { year: number; month: number; day: number } {
   return { year, month, day };
 }
 
-/**
- * The seconds and the nanosecond of an instant.
- *
- * @throws TypeError if it is not an object whose `epochNanoseconds` is a `bigint`
- */
-function instantParts(instant: Instant): readonly [bigint, number] {
-  const fields = fieldsOf(instant, 'instant');
-  const nanoseconds = fields.epochNanoseconds;
-  if (typeof nanoseconds !== 'bigint') {
-    throw new TypeError('instant.epochNanoseconds must be a bigint');
-  }
+/** The seconds and the nanosecond of an instant's count of nanoseconds. */
+function instantParts(nanoseconds: bigint): readonly [bigint, number] {
   let seconds = nanoseconds / NANOS_PER_SECOND;
   let nano = nanoseconds % NANOS_PER_SECOND;
   if (nano < 0n) {
@@ -740,9 +728,11 @@ export function dateTimeFormat(options: DateTimeFormatOptions = {}): DateTimeFor
       ...timeOfParts(hour, minute, second, nano, offsetMinutes, unknownOffset),
     });
 
-  /** The date-time at UTC of an instant, or `undefined` where its year at UTC is not 0000 to 9999. */
-  const utcOfInstant = (instant: Instant): OffsetDateTime | undefined => {
-    const [seconds, nano] = instantParts(instant);
+  /**
+   * The date-time at UTC of an instant, or `undefined` where its year at UTC is not 0000 to 9999.
+   */
+  const utcOfInstant = (nanoseconds: bigint): OffsetDateTime | undefined => {
+    const [seconds, nano] = instantParts(nanoseconds);
     return seconds < FIRST_SECOND || seconds > LAST_SECOND
       ? undefined
       : utcOf(seconds, nano, zeroOffset === 'unknown');
@@ -796,11 +786,15 @@ export function dateTimeFormat(options: DateTimeFormatOptions = {}): DateTimeFor
     tryReadString: reads.tryReadString,
     isValid: reads.isValid,
     write: (dateTime: OffsetDateTime) => {
-      const fault = valueFault(dateTime);
+      const read = dateTimeOf(dateTime, 'dateTime');
+      if (typeof read === 'string') {
+        throw new TypeError(read);
+      }
+      const fault = valueFault(read);
       if (fault !== undefined) {
         throw new RangeError(fault);
       }
-      return written(dateTime);
+      return written(read);
     },
     writeParts: (
       year: number,
@@ -843,7 +837,11 @@ export function dateTimeFormat(options: DateTimeFormatOptions = {}): DateTimeFor
       );
     },
     writeInstant: (instant: Instant) => {
-      const dateTime = utcOfInstant(instant);
+      const nanoseconds = fieldOf(instant, 'instant', 'epochNanoseconds', 'bigint');
+      if (typeof nanoseconds === 'string') {
+        throw new TypeError(nanoseconds);
+      }
+      const dateTime = utcOfInstant(nanoseconds);
       if (dateTime === undefined) {
         throw writeRefusal.unwritable(format, 'YEAR');
       }
@@ -869,11 +867,10 @@ export function dateTimeFormat(options: DateTimeFormatOptions = {}): DateTimeFor
       }
       throw writeRefusal.bound(text, format, fault.constraint, fault.bound);
     },
-    isWritable: (dateTime: OffsetDateTime) =>
-      isDateTyped(dateTime) &&
-      isTimeTyped(dateTime) &&
-      valueFault(dateTime) === undefined &&
-      writable(dateTime),
+    isWritable: (dateTime: OffsetDateTime) => {
+      const read = dateTimeOf(dateTime, 'dateTime');
+      return typeof read !== 'string' && valueFault(read) === undefined && writable(read);
+    },
     isWritableParts: (
       year: number,
       month: number,
@@ -903,10 +900,11 @@ export function dateTimeFormat(options: DateTimeFormatOptions = {}): DateTimeFor
         ),
       ),
     isWritableInstant: (instant: Instant) => {
-      if (!isInstantTyped(instant)) {
+      const nanoseconds = fieldOf(instant, 'instant', 'epochNanoseconds', 'bigint');
+      if (typeof nanoseconds === 'string') {
         return false;
       }
-      const dateTime = utcOfInstant(instant);
+      const dateTime = utcOfInstant(nanoseconds);
       return dateTime !== undefined && judgeValue(dateTime) === undefined;
     },
     isWritableString: (text: string) =>

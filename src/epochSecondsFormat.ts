@@ -12,7 +12,7 @@ import {
   answered,
   checkedValue,
   isFault,
-  isText,
+  plainText,
   part,
   readsOf,
   scannerText,
@@ -389,10 +389,11 @@ function scan(
  * figure of the text.
  */
 function detailOf(text: unknown, from: number, to: number, index: number): string {
-  if (!isText(text) || index < from || index > to || to > text.length) {
+  const plain = plainText(text);
+  if (plain === undefined || index < from || index > to || to > plain.length) {
     return `has no count of seconds at index ${String(index)}`;
   }
-  const read = scannerText(part(text, from, to));
+  const read = scannerText(part(plain, from, to));
   const at = index - from;
   if (at >= read.length) {
     return `ends at index ${String(index)}, where a digit belongs`;
@@ -523,6 +524,7 @@ const COUNT: Kind<number> = {
   order: (a, b) => a - b,
   text: textOf,
   copy: (value) => value + 0,
+  fields: [],
 };
 
 type EpochSecondsOptionName = keyof LengthOptions | BoundOption | 'maxDigits';
@@ -718,7 +720,7 @@ export function epochSecondsFormat(options: EpochSecondsFormatOptions = {}): Epo
   ): Count | EpochSecondsFault | undefined => {
     const length = brokenLength(text, lengths);
     if (length !== undefined) {
-      return explain ? { length } : undefined;
+      return explain ? { length, count: codePointLength(text) } : undefined;
     }
     const scanned = scan(scannerText(text), allowLeadingZeros, digits);
     if ('reason' in scanned) {
@@ -739,7 +741,7 @@ export function epochSecondsFormat(options: EpochSecondsFormatOptions = {}): Epo
           to,
           format,
           fault.length,
-          codePointLength(text, from, to),
+          fault.count,
           lengthBound(fault.length, lengths),
         );
       }

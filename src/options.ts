@@ -11,11 +11,9 @@ import { isZReading, zReadingFault } from './values.js';
  *   512, `maxLength` that is not one from 1 to 512, and `zReading` that is neither `rfc9557` nor
  *   `rfc3339`.
  * - `CONFLICT`: the option and {@link OptionViolation.other} admit nothing between them.
- * `minLength`
- *   is above `maxLength`, given or by default. Or both
- *   forms of one side are set, `min` with `exclusiveMin` or `max` with `exclusiveMax`, where a
- *   bound is one or the other; or the lower bound is after the upper; or the two are one value
- *   and either is exclusive.
+ *   `minLength` is above `maxLength`, given or by default. Or both forms of one side are set,
+ *   `min` with `exclusiveMin` or `max` with `exclusiveMax`, where a bound is one or the other; or
+ *   the lower bound is after the upper; or the two are one value and either is exclusive.
  *
  * A minor version may add a reason; a caller that matches every reason keeps a default case.
  */
@@ -60,6 +58,43 @@ export interface Kind<T> {
   readonly text: (value: T) => string;
   /** A frozen copy holding the fields of the type and no other. */
   readonly copy: (value: T) => T;
+  /** The fields of the type, each of which {@link heldValue} reads once. */
+  readonly fields: readonly string[];
+}
+
+/**
+ * A value given as an option, with each field of `kind` read from it once into a plain object, and
+ * every other field left behind; what is no object, as it is. The format judges, keeps and states
+ * what this answers, and asks the caller's value nothing again, so that a getter answering two
+ * values in turn is judged and kept by its first.
+ */
+export function heldValue<T>(value: T, kind: Kind<T>): T {
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  const given = value as Readonly<Record<string, unknown>>;
+  const held: Record<string, unknown> = {};
+  for (const field of kind.fields) {
+    const read = given[field];
+    if (read !== undefined) {
+      held[field] = read;
+    }
+  }
+  return held as T;
+}
+
+/**
+ * The bounds of `bounds`, each read once in the order `min`, `exclusiveMin`, `max`, `exclusiveMax`
+ * and held as {@link heldValue} holds it; a bound not set is absent.
+ */
+export function heldBounds<T>(bounds: Bounds<T>, kind: Kind<T>): Bounds<T> {
+  const { min, exclusiveMin, max, exclusiveMax } = bounds;
+  return {
+    ...(min === undefined ? {} : { min: heldValue(min, kind) }),
+    ...(exclusiveMin === undefined ? {} : { exclusiveMin: heldValue(exclusiveMin, kind) }),
+    ...(max === undefined ? {} : { max: heldValue(max, kind) }),
+    ...(exclusiveMax === undefined ? {} : { exclusiveMax: heldValue(exclusiveMax, kind) }),
+  };
 }
 
 const NANO_DIGITS = 9;

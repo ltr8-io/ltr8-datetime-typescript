@@ -38,6 +38,8 @@ import {
   refusal,
   requireNone,
   requireOptions,
+  heldBounds,
+  heldValue,
   resolvedBounds,
   type Bounds,
   type Kind,
@@ -246,6 +248,7 @@ const PERIOD: Kind<Period> = {
   order: (a, b) => a.months - b.months,
   text: (period) => writePeriod(period.months),
   copy: (period) => Object.freeze({ months: period.months + 0 }),
+  fields: ['months'],
 };
 
 function scanned(text: string): object {
@@ -342,8 +345,27 @@ type PeriodFault =
 
 type PeriodOptionName = keyof LengthOptions | keyof Bounds<Period> | 'multipleOf';
 
-function violationsOf(options: PeriodFormatOptions): OptionViolation<PeriodOptionName>[] {
+/** The options of a format but its refusals. */
+type HeldPeriodOptions = Omit<PeriodFormatOptions, 'readRefusal' | 'writeRefusal'>;
+
+/**
+ * The options of a period format but its refusals, each read once and held, so that what is
+ * judged is what is kept.
+ */
+function heldOptions(options: PeriodFormatOptions): HeldPeriodOptions {
   requireOptions(options);
+  const { minLength, maxLength } = options;
+  const bounds = heldBounds(options, PERIOD);
+  const { multipleOf } = options;
+  return {
+    ...(minLength === undefined ? {} : { minLength }),
+    ...(maxLength === undefined ? {} : { maxLength }),
+    ...bounds,
+    ...(multipleOf === undefined ? {} : { multipleOf: heldValue(multipleOf, PERIOD) }),
+  };
+}
+
+function violationsOf(options: HeldPeriodOptions): OptionViolation<PeriodOptionName>[] {
   const step = options.multipleOf;
   const stepFault = step === undefined ? undefined : periodFault(step, 'multipleOf');
   const out: OptionViolation<PeriodOptionName>[] = [
@@ -379,7 +401,7 @@ function violationsOf(options: PeriodFormatOptions): OptionViolation<PeriodOptio
 export function periodOptionViolations(
   options: PeriodFormatOptions,
 ): readonly OptionViolation<PeriodOptionName>[] {
-  return violationsOf(options).map((violation) => Object.freeze(violation));
+  return violationsOf(heldOptions(options)).map((violation) => Object.freeze(violation));
 }
 
 /**
@@ -410,12 +432,13 @@ function isSpelt(months: number): boolean {
  *   types, a length is not a number, or a refusal is given that is not an object of its methods
  */
 export function periodFormat(options: PeriodFormatOptions = {}): PeriodFormat {
-  requireNone(violationsOf(options));
-  const lengths = settledLengths(options);
+  const held = heldOptions(options);
+  requireNone(violationsOf(held));
+  const lengths = settledLengths(held);
   const minLength = lengths.minLength ?? 0;
   const maxLength = lengths.maxLength;
-  const bounds = resolvedBounds(options, PERIOD);
-  const multipleOf = options.multipleOf === undefined ? undefined : PERIOD.copy(options.multipleOf);
+  const bounds = resolvedBounds(held, PERIOD);
+  const multipleOf = held.multipleOf === undefined ? undefined : PERIOD.copy(held.multipleOf);
   const readRefusal = settledRefusal(
     options.readRefusal,
     'readRefusal',
@@ -449,7 +472,7 @@ export function periodFormat(options: PeriodFormatOptions = {}): PeriodFormat {
   const judge = (text: string | Uint8Array, explain: boolean): Period | PeriodFault | undefined => {
     const length = brokenLength(text, lengths);
     if (length !== undefined) {
-      return explain ? { length } : undefined;
+      return explain ? { length, count: codePointLength(text) } : undefined;
     }
     const read = scannerText(text);
     const period = explain ? scanPeriod(read, true) : scanPeriod(read, false);
@@ -471,7 +494,7 @@ export function periodFormat(options: PeriodFormatOptions = {}): PeriodFormat {
           to,
           format,
           fault.length,
-          codePointLength(text, from, to),
+          fault.count,
           lengthBound(fault.length, lengths),
         );
       }

@@ -419,6 +419,21 @@ export function timeFault(value: OffsetTime, name: string): string | undefined {
   );
 }
 
+/** The fields of a date, in the order a bound's are read. */
+export const DATE_FIELDS: readonly string[] = Object.freeze(['year', 'month', 'day']);
+
+/** The fields of a time, in the order a bound's are read. */
+export const TIME_FIELDS: readonly string[] = Object.freeze([
+  'hour',
+  'minute',
+  'second',
+  'millisecond',
+  'microsecond',
+  'nanosecond',
+  'offsetMinutes',
+  'unknownOffset',
+]);
+
 /** A copy of a time holding the fields of the type and no other. */
 export function timeCopy(time: OffsetTime): OffsetTime {
   return {

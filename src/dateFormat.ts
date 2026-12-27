@@ -24,6 +24,7 @@ import {
   boundsOutOfRange,
   brokenBound,
   boundOf,
+  heldBounds,
   refusal,
   requireNone,
   requireOptions,
@@ -34,6 +35,7 @@ import {
 } from './options.js';
 import { writeDate } from './text.js';
 import {
+  DATE_FIELDS,
   areNumbers,
   dateFault,
   dateOf,
@@ -245,6 +247,7 @@ const DATE: Kind<PlainDate> = {
   order: dateOrder,
   text: (date) => writeDate(date.year, date.month, date.day),
   copy: (date) => Object.freeze({ year: date.year, month: date.month, day: date.day }),
+  fields: DATE_FIELDS,
 };
 
 const LARGEST_YEAR = 9999;
@@ -301,8 +304,16 @@ export const DATE_WRITE_REFUSAL: DateWriteRefusal = Object.freeze({
 
 type DateFault = DateTimeScanFault | BoundFault<DateConstraint, PlainDate>;
 
-function violationsOf(options: DateFormatOptions): OptionViolation<keyof Bounds<PlainDate>>[] {
+/**
+ * The options of a date format but its refusals, each read once and held, so that what is judged
+ * is what is kept.
+ */
+function heldOptions(options: DateFormatOptions): Bounds<PlainDate> {
   requireOptions(options);
+  return heldBounds(options, DATE);
+}
+
+function violationsOf(options: Bounds<PlainDate>): OptionViolation<keyof Bounds<PlainDate>>[] {
   return [...boundsOutOfRange(options, DATE), ...boundConflicts(options, DATE)];
 }
 
@@ -320,7 +331,7 @@ function violationsOf(options: DateFormatOptions): OptionViolation<keyof Bounds<
 export function dateOptionViolations(
   options: DateFormatOptions,
 ): readonly OptionViolation<keyof Bounds<PlainDate>>[] {
-  return violationsOf(options).map((violation) => Object.freeze(violation));
+  return violationsOf(heldOptions(options)).map((violation) => Object.freeze(violation));
 }
 
 /**
@@ -351,8 +362,9 @@ function partsFault(year: unknown, month: unknown, day: unknown, name: string): 
  *   is given that is not an object of its methods
  */
 export function dateFormat(options: DateFormatOptions = {}): DateFormat {
-  requireNone(violationsOf(options));
-  const bounds = resolvedBounds(options, DATE);
+  const held = heldOptions(options);
+  requireNone(violationsOf(held));
+  const bounds = resolvedBounds(held, DATE);
   const readRefusal = settledRefusal(
     options.readRefusal,
     'readRefusal',

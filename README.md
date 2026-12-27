@@ -125,10 +125,27 @@ made, with a `RangeError`, and an option of the wrong type with a `TypeError`; n
 `dateOptionViolations(options)` and its like answer every such fault, as `OptionViolation`s, without
 making a format; the first is what the factory throws.
 
+A factory reads each option once, and each field of a bound once, into a copy, then judges, keeps
+and states the copy: `format.options` is that copy, frozen. A getter that answers two values in turn
+makes the format of its first answer, or refuses it, and never a format its own checks would
+refuse. A refusal's methods are read once each, where the format is made, checked to be functions,
+and held in a frozen record that calls each with the caller's object as `this`: a method reassigned
+or deleted after the format is made, or a getter that answers another function later, changes
+nothing of what the format calls.
+
 Each read reads `from` to `to` of the text it is given, the whole where they are not given. An
 index is into the text given, from its start and not from `from`: UTF-16 units of a string and
 octets of a `Uint8Array`. A range that is not one of the text is a `RangeError`, and so is a `null`
 bound: only `undefined` leaves `from` or `to` unset.
+
+Octets are read through the host's own accessors and by index. A `Uint8Array` is known by the
+host's own mark of one, so a subclass, a `Buffer` and a `Uint8Array` of another realm are octets,
+and a `Proxy`, revoked or not, an `Array` of any shape, another typed array and an object that only
+inherits from `Uint8Array.prototype` are not: a check answers `false` for each, as for anything that
+is no `Uint8Array`, and a read throws a `TypeError`. Its `buffer`, `byteOffset` and `length` are
+read through the host's getters, and no `subarray`, spread, `Symbol.species`, own property or
+iterator of the caller's is reached. A view of no octets, over a detached buffer, or out of its
+buffer's bounds is zero octets, and is refused as the empty text is; no check throws for it.
 
 | Read                                                       | Answers                                               |
 | ---------------------------------------------------------- | ----------------------------------------------------- |

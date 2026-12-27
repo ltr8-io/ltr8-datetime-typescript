@@ -42,6 +42,11 @@ What it gains:
   or no string, a `bigint` where a `number` belongs or the reverse, where the write of the same
   throws a `TypeError`. A check and a write read each field of a value once, and judge and spell
   that copy alone.
+- A factory reads each option, and each field of a bound, once into a copy, and judges, keeps and
+  states that copy; a refusal's methods are read once each where the format is made, and called
+  with the caller's object as `this`. Octets are read through the host's own accessors: a
+  `Uint8Array` of another realm is read, where 1.0.0 threw a `TypeError` for it, and a subclass's
+  iterator, `subarray` and species are never called, where 1.0.0 called them.
 - `DateReadRefusal`, `DateWriteRefusal` and their like, whose methods answer the error a refused
   read or write throws; `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's.
   A read's are handed the very text the read was given, its range and the format, then why. A

@@ -167,9 +167,12 @@ hour 24, a fraction past 999,999,999, an offset of a day or more, or a part of t
 the caller's fault and a `RangeError` or a `TypeError`, as it is of `write`. A value the form cannot
 spell, a year outside 0000 to 9999, a duration past 2^63 - 1 nanoseconds or a period past a signed
 32-bit count of months, is refused next, as a `DateTimeTextError` or a `SpanTextError`. Then the
-options judge the value, in the order a read judges a text. `isWritable` and its like answer
-`false` of a value refused, a part no value has included, and throw a `TypeError` of a part of the
-wrong type.
+options judge the value, in the order a read judges a text.
+
+`isWritable` and its like, as `isValid`, never throw for what they are given. Each answers `false`
+of a value refused, a part no value has included, and of what is no value, no parts or no string:
+`undefined`, `null`, an array, an object that lacks a field, or a field of the wrong type, a
+`bigint` where a `number` belongs or the reverse, where the write of the same throws a `TypeError`.
 
 `writeInstant` writes the instant's date-time at UTC, its offset of zero the unknown local offset
 or a known 0 as `zeroOffset` says, and spelled as `zReading` spells it: `Z` by default, and under
@@ -232,6 +235,23 @@ A read's refusal is handed the very text the read was given, and its range. A wr
 text the write would answer, never the value: `bound` and `fractionDigits` the text the value is
 written as, and `syntax` the caller's text of `writeString`. A write's `length` is handed no text.
 What a method answers, the read or write throws.
+
+### The figures
+
+A figure is a `number` where every value it can take is a safe integer, and a `bigint` only where
+one can pass 2^53 - 1:
+
+| Figure                                                                                                      | Type     |
+| ----------------------------------------------------------------------------------------------------------- | -------- |
+| a duration's `nanoseconds`, which `readNanoseconds` answers and `writeParts` and a `DurationValue` take     | `bigint` |
+| an instant's `epochNanoseconds`, which `readInstant` answers and `writeInstant` takes                       | `bigint` |
+| a `SpanLimitError`'s `bound`, and the one a span's `limit` refusal is handed: `2n ** 63n - 1n` and the rest | `bigint` |
+| a date's and a time's fields, `nanoOfSecond`, `offsetMinutes`, a period's `months`, `epochMilliseconds`     | `number` |
+| an index, `from` and `to`, `minLength`, `maxLength`, a length's count and bound, `fractionDigits`           | `number` |
+| a `DateTimeLimitError`'s `bound`, 9                                                                         | `number` |
+
+A limit error's `index` is absent, `undefined`, where its limit names no place, which no limit of
+this version does. A syntax error always has an index, and no other refusal has one.
 
 ## What it refuses
 

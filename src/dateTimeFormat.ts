@@ -47,9 +47,14 @@ import {
 import { writeDate } from './text.js';
 import { timeOfParts, timePartsFault, timeText } from './timeFormat.js';
 import {
+  areNumbers,
   dateTimeFault,
   dateTimeOrder,
   instantOf,
+  isDateTyped,
+  isFlag,
+  isInstantTyped,
+  isTimeTyped,
   isZeroOffset,
   lengthOfMonth,
   nanoOfSecond,
@@ -303,6 +308,11 @@ export interface DateTimeFormat {
 
   readonly writeString: (text: string) => string;
 
+  /**
+   * Whether {@link write} would write `dateTime`: false too for a date-time no value is, and for
+   * what is no date-time by its types, where {@link write} throws a `TypeError`. It never throws,
+   * and nor does any other check of the format.
+   */
   readonly isWritable: (dateTime: OffsetDateTime) => boolean;
 
   readonly isWritableParts: (
@@ -317,7 +327,7 @@ export interface DateTimeFormat {
     unknownOffset?: boolean,
   ) => boolean;
 
-  /** Whether {@link writeInstant} would write `instant`. */
+  /** Whether {@link writeInstant} would write `instant`: false for what is no instant by its types. */
   readonly isWritableInstant: (instant: Instant) => boolean;
 
   readonly isWritableString: (text: string) => boolean;
@@ -860,7 +870,10 @@ export function dateTimeFormat(options: DateTimeFormatOptions = {}): DateTimeFor
       throw writeRefusal.bound(text, format, fault.constraint, fault.bound);
     },
     isWritable: (dateTime: OffsetDateTime) =>
-      valueFault(dateTime) === undefined && writable(dateTime),
+      isDateTyped(dateTime) &&
+      isTimeTyped(dateTime) &&
+      valueFault(dateTime) === undefined &&
+      writable(dateTime),
     isWritableParts: (
       year: number,
       month: number,
@@ -872,6 +885,8 @@ export function dateTimeFormat(options: DateTimeFormatOptions = {}): DateTimeFor
       offsetMinutes: number,
       unknownOffset?: boolean,
     ) =>
+      areNumbers(year, month, day, hour, minute, second, nano, offsetMinutes) &&
+      isFlag(unknownOffset) &&
       partsFault('', year, month, day, hour, minute, second, nano, offsetMinutes, unknownOffset) ===
         undefined &&
       writable(
@@ -888,15 +903,14 @@ export function dateTimeFormat(options: DateTimeFormatOptions = {}): DateTimeFor
         ),
       ),
     isWritableInstant: (instant: Instant) => {
+      if (!isInstantTyped(instant)) {
+        return false;
+      }
       const dateTime = utcOfInstant(instant);
       return dateTime !== undefined && judgeValue(dateTime) === undefined;
     },
-    isWritableString: (text: string) => {
-      if (typeof text !== 'string') {
-        throw new TypeError('text must be a string');
-      }
-      return judge(text, false) !== undefined;
-    },
+    isWritableString: (text: string) =>
+      typeof text === 'string' && judge(text, false) !== undefined,
   });
   return format;
 }

@@ -34,7 +34,14 @@ import {
   type OptionViolation,
 } from './options.js';
 import { writeDate } from './text.js';
-import { dateFault, dateOrder, lengthOfMonth, type PlainDate } from './values.js';
+import {
+  areNumbers,
+  dateFault,
+  dateOrder,
+  isDateTyped,
+  lengthOfMonth,
+  type PlainDate,
+} from './values.js';
 
 /**
  * The options a date format is made of, each unset where it is absent. A bound is a date, and the
@@ -228,20 +235,15 @@ export interface DateFormat {
   readonly writeString: (text: string) => string;
 
   /**
-   * Whether {@link write} would write `date`: false too for a date no value is, month 13.
-   *
-   * @throws TypeError if `date` is not an object, or a field is not a number
+   * Whether {@link write} would write `date`: false too for a date no value is, month 13, and for
+   * what is no date by its types, where {@link write} throws a `TypeError`. It never throws.
    */
   readonly isWritable: (date: PlainDate) => boolean;
 
   /** Whether {@link writeParts} would write the parts, as {@link isWritable} answers. */
   readonly isWritableParts: (year: number, month: number, day: number) => boolean;
 
-  /**
-   * Whether {@link writeString} would write `text`.
-   *
-   * @throws TypeError if `text` is not a string
-   */
+  /** Whether {@link writeString} would write `text`: false for what is no string. It never throws. */
   readonly isWritableString: (text: string) => boolean;
 }
 
@@ -480,21 +482,16 @@ export function dateFormat(options: DateFormatOptions = {}): DateFormat {
       }
       return text;
     },
-    isWritable: (date: PlainDate) => {
-      const fields = fieldsOf(date, 'date');
-      return (
-        partsFault(fields.year, fields.month, fields.day, 'date.') === undefined &&
-        writable(date.year, date.month, date.day)
-      );
-    },
+    isWritable: (date: PlainDate) =>
+      isDateTyped(date) &&
+      partsFault(date.year, date.month, date.day, 'date.') === undefined &&
+      writable(date.year, date.month, date.day),
     isWritableParts: (year: number, month: number, day: number) =>
-      partsFault(year, month, day, '') === undefined && writable(year, month, day),
-    isWritableString: (text: string) => {
-      if (typeof text !== 'string') {
-        throw new TypeError('text must be a string');
-      }
-      return judge(text, false) !== undefined;
-    },
+      areNumbers(year, month, day) &&
+      partsFault(year, month, day, '') === undefined &&
+      writable(year, month, day),
+    isWritableString: (text: string) =>
+      typeof text === 'string' && judge(text, false) !== undefined,
   });
   return format;
 }

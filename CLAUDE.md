@@ -241,6 +241,9 @@ Each is easy to break silently; the test that holds it is named.
 - **A write of parts judges a part no value has first, a `RangeError` or a `TypeError`, then what
   the form cannot spell, then the options**, in the order a read judges them (`format.test.ts`,
   `text.test.ts`).
+- **A check never throws for what it is given**: `isWritable` and its like answer `false` for what
+  is no value, no parts or no string, where the write of the same throws a `TypeError`
+  (`format.test.ts`).
 - **Options no format can be made with are every violation, in the order a format judges them**, and
   the first is what the factory throws (`parser.test.ts`, `span-parser.test.ts`).
 - **A refusal holds nothing of the input**, and is safe to log: no message, field or cause of a

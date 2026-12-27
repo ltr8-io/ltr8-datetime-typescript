@@ -48,7 +48,7 @@ import {
 } from './options.js';
 import { scanDuration, spanDetail, type SpanScanFault, type SpanScanLimit } from './spanGrammar.js';
 import { writeDuration } from './text.js';
-import { durationFault, LONGEST_NANOSECONDS, type Duration } from './values.js';
+import { durationFault, isDurationTyped, LONGEST_NANOSECONDS, type Duration } from './values.js';
 
 /** A bound or the step of a duration, which a bound fault names. */
 export type DurationBoundConstraint = Exclude<
@@ -279,6 +279,11 @@ export interface DurationFormat {
 
   readonly writeString: (text: string) => string;
 
+  /**
+   * Whether {@link write} would write `duration`: false too for what is no duration by its types,
+   * where {@link write} throws a `TypeError`, as a `number` of nanoseconds is. It never throws, and
+   * nor do {@link isWritableParts} and {@link isWritableString}.
+   */
   readonly isWritable: (duration: Duration) => boolean;
 
   readonly isWritableParts: (nanoseconds: bigint) => boolean;
@@ -670,18 +675,11 @@ export function durationFormat(options: DurationFormatOptions = {}): DurationFor
       }
       throw writeRefusal.bound(text, format, fault.constraint, fault.bound);
     },
-    isWritable: (duration: Duration) =>
-      writable(
-        checkedNanoseconds(fieldsOf(duration, 'duration').nanoseconds, 'duration.nanoseconds'),
-      ),
+    isWritable: (duration: Duration) => isDurationTyped(duration) && writable(duration.nanoseconds),
     isWritableParts: (nanoseconds: bigint) =>
-      writable(checkedNanoseconds(nanoseconds, 'nanoseconds')),
-    isWritableString: (text: string) => {
-      if (typeof text !== 'string') {
-        throw new TypeError('text must be a string');
-      }
-      return judge(text, false) !== undefined;
-    },
+      typeof nanoseconds === 'bigint' && writable(nanoseconds),
+    isWritableString: (text: string) =>
+      typeof text === 'string' && judge(text, false) !== undefined,
   });
   return format;
 }

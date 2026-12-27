@@ -44,6 +44,9 @@ import {
 } from './options.js';
 import { writeTime } from './text.js';
 import {
+  areNumbers,
+  isFlag,
+  isTimeTyped,
   nanoOfSecond,
   timeCopy,
   timeFault,
@@ -271,7 +274,11 @@ export interface TimeFormat {
 
   readonly writeString: (text: string) => string;
 
-  /** Whether {@link write} would write `time`: false too for a time no value is. */
+  /**
+   * Whether {@link write} would write `time`: false too for a time no value is, and for what is no
+   * time by its types, where {@link write} throws a `TypeError`. It never throws, and nor does
+   * {@link isWritableParts} or {@link isWritableString}.
+   */
   readonly isWritable: (time: OffsetTime) => boolean;
 
   readonly isWritableParts: (
@@ -649,10 +656,8 @@ export function timeFormat(options: TimeFormatOptions = {}): TimeFormat {
       }
       throw writeRefusal.bound(text, format, fault.constraint, fault.bound);
     },
-    isWritable: (time: OffsetTime) => {
-      fieldsOf(time, 'time');
-      return timeFault(time, 'time') === undefined && judgeValue(time) === undefined;
-    },
+    isWritable: (time: OffsetTime) =>
+      isTimeTyped(time) && timeFault(time, 'time') === undefined && judgeValue(time) === undefined,
     isWritableParts: (
       hour: number,
       minute: number,
@@ -661,15 +666,13 @@ export function timeFormat(options: TimeFormatOptions = {}): TimeFormat {
       offsetMinutes: number,
       unknownOffset?: boolean,
     ) =>
+      areNumbers(hour, minute, second, nano, offsetMinutes) &&
+      isFlag(unknownOffset) &&
       timePartsFault(hour, minute, second, nano, offsetMinutes, unknownOffset) === undefined &&
       judgeValue(timeOfParts(hour, minute, second, nano, offsetMinutes, unknownOffset === true)) ===
         undefined,
-    isWritableString: (text: string) => {
-      if (typeof text !== 'string') {
-        throw new TypeError('text must be a string');
-      }
-      return judge(text, false) !== undefined;
-    },
+    isWritableString: (text: string) =>
+      typeof text === 'string' && judge(text, false) !== undefined,
   });
   return format;
 }

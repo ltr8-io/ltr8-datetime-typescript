@@ -235,6 +235,67 @@ function numberField(value: unknown, name: string, field: string): number {
   return held;
 }
 
+/**
+ * Whether `value` is an object each of whose `fields` is of `type`: what a check asks before it
+ * judges a value, so that it answers `false`, and throws nothing, of what is no value of its type,
+ * where a write of the same throws a `TypeError`.
+ */
+function hasFields(value: unknown, type: 'number' | 'bigint', fields: readonly string[]): boolean {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const held = value as Readonly<Record<string, unknown>>;
+  return fields.every((field) => typeof held[field] === type);
+}
+
+/** Whether `value` is a date by its types, which {@link dateFault} then judges without throwing. */
+export function isDateTyped(value: unknown): boolean {
+  return hasFields(value, 'number', ['year', 'month', 'day']);
+}
+
+/**
+ * Whether `value` is a time by its types, its `unknownOffset` absent or a boolean, which
+ * {@link timeFault} then judges without throwing.
+ */
+export function isTimeTyped(value: unknown): boolean {
+  return (
+    hasFields(value, 'number', [
+      'hour',
+      'minute',
+      'second',
+      'millisecond',
+      'microsecond',
+      'nanosecond',
+      'offsetMinutes',
+    ]) && isFlag((value as Readonly<Record<string, unknown>>).unknownOffset)
+  );
+}
+
+/** Whether `value` is a duration by its types: an object whose `nanoseconds` is a `bigint`. */
+export function isDurationTyped(value: unknown): boolean {
+  return hasFields(value, 'bigint', ['nanoseconds']);
+}
+
+/** Whether `value` is a period by its types: an object whose `months` is a number. */
+export function isPeriodTyped(value: unknown): boolean {
+  return hasFields(value, 'number', ['months']);
+}
+
+/** Whether `value` is an instant by its types: an object whose `epochNanoseconds` is a `bigint`. */
+export function isInstantTyped(value: unknown): boolean {
+  return hasFields(value, 'bigint', ['epochNanoseconds']);
+}
+
+/** Whether each of `parts` is a number, as a check asks of the parts it is given. */
+export function areNumbers(...parts: readonly unknown[]): boolean {
+  return parts.every((part) => typeof part === 'number');
+}
+
+/** Whether `flag` is absent or a boolean, as an `unknownOffset` is. */
+export function isFlag(flag: unknown): boolean {
+  return flag === undefined || typeof flag === 'boolean';
+}
+
 /** What is wrong with `held` as an integer from `least` to `most`, or undefined where nothing is. */
 function outside(
   held: number,

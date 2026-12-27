@@ -178,6 +178,63 @@ describe("a caller's read refusal", () => {
     expect(limit.args.slice(4)).toEqual(['MONTHS_RANGE', -(2n ** 31n), 2]);
   });
 
+  it('is handed a length in code points, of a read, a ranged read and a write', () => {
+    for (const make of [
+      (readRefusal: DurationReadRefusal, writeRefusal: DurationWriteRefusal) =>
+        durationFormat({ maxLength: 4, readRefusal, writeRefusal }),
+      (readRefusal: PeriodReadRefusal, writeRefusal: PeriodWriteRefusal) =>
+        periodFormat({ maxLength: 4, readRefusal, writeRefusal }),
+    ] as const) {
+      const read = recorder<DurationReadRefusal & PeriodReadRefusal>(SPAN_READ);
+      const write = recorder<DurationWriteRefusal & PeriodWriteRefusal>([
+        ...SPAN_READ,
+        'unwritable',
+      ]);
+      const format = make(read.refusal, write.refusal);
+      // Seven UTF-16 units, ten octets of UTF-8 and six code points.
+      const text = '\u00e9\u{1F600}P1M1';
+      expect(onlyCall(read.calls, () => format.read(text)).args).toEqual([
+        text,
+        0,
+        7,
+        format,
+        'MAX_LENGTH',
+        6,
+        4,
+      ]);
+      const octets = new TextEncoder().encode(`xx${text}`);
+      expect(onlyCall(read.calls, () => format.read(octets, 2, 12)).args).toEqual([
+        octets,
+        2,
+        12,
+        format,
+        'MAX_LENGTH',
+        6,
+        4,
+      ]);
+      expect(onlyCall(write.calls, () => format.writeString(text)).args).toEqual([
+        format,
+        'MAX_LENGTH',
+        6,
+        4,
+      ]);
+    }
+    // The library's own error holds the bound, and no count, and its message names the bound.
+    for (const format of [durationFormat({ maxLength: 4 }), periodFormat({ maxLength: 4 })]) {
+      for (const thrown of [
+        caught(() => format.read('\u00e9\u{1F600}P1M1')),
+        caught(() => format.writeString('\u00e9\u{1F600}P1M1')),
+      ]) {
+        expect(thrown).toMatchObject({
+          constraint: 'MAX_LENGTH',
+          bound: 4,
+          message: 'the text is longer than maxLength, 4 code points',
+        });
+        expect('count' in (thrown as object)).toBe(false);
+      }
+    }
+  });
+
   it('answers what the read throws, whatever it is', () => {
     const answer = new TypeError('mine');
     const format = dateFormat({
@@ -450,7 +507,7 @@ describe('a format', () => {
       expect(STANDARD_PERIOD_FORMAT.isValid(text)).toBe(false);
       expect(() => STANDARD_PERIOD_FORMAT.read(text)).toThrow(TypeError);
       expect(() => STANDARD_PERIOD_FORMAT.writeString(text)).toThrow(TypeError);
-      expect(() => STANDARD_PERIOD_FORMAT.isWritableString(text)).toThrow(TypeError);
+      expect(STANDARD_PERIOD_FORMAT.isWritableString(text)).toBe(false);
     }
   });
 
@@ -550,9 +607,193 @@ describe('a write of parts', () => {
     ).toBe(true);
     expect(STANDARD_DURATION_FORMAT.isWritableParts(LONGEST)).toBe(true);
     expect(STANDARD_PERIOD_FORMAT.isWritableParts(Number.NaN)).toBe(false);
-    expect(() => STANDARD_PERIOD_FORMAT.isWritableParts('1' as unknown as number)).toThrow(
-      TypeError,
-    );
+    expect(STANDARD_PERIOD_FORMAT.isWritableParts('1' as unknown as number)).toBe(false);
+  });
+});
+
+/** What is no value of a format's, nor a string: a check answers `false`, and a write throws. */
+const NO_VALUES: readonly unknown[] = [undefined, null, 5, 5n, 'x', {}, [], [2026, 1, 1]];
+
+/** What is no text: each `isWritableString` answers `false`, and each `writeString` throws. */
+const NO_TEXTS: readonly unknown[] = [undefined, null, 5, 5n, {}, [], new Uint8Array(1)];
+
+type Check = (...args: unknown[]) => boolean;
+type Write = (...args: unknown[]) => string;
+
+/** That `check` answers `false` of each of `given`, and `write` throws an error of `kind`. */
+function quietOver(
+  check: Check,
+  write: Write,
+  given: readonly (readonly unknown[])[],
+  kind: typeof TypeError | typeof RangeError,
+): void {
+  for (const args of given) {
+    expect(check(...args), String(args)).toBe(false);
+    expect(
+      caught(() => write(...args)),
+      String(args),
+    ).toBeInstanceOf(kind);
+  }
+}
+
+describe('a check', () => {
+  const noon = time(12, 0, 0, 0, 0);
+  const at = dateTime(2026, 1, 1, 12, 0, 0, 0, 0);
+  const each = (values: readonly unknown[]): readonly (readonly unknown[])[] =>
+    values.map((value) => [value]);
+
+  it('answers false of what is no value, no parts or no text, where the write throws a TypeError', () => {
+    const date = STANDARD_DATE_FORMAT;
+    const times = STANDARD_TIME_FORMAT;
+    const dateTimes = STANDARD_DATE_TIME_FORMAT;
+    const spans = STANDARD_DURATION_FORMAT;
+    const periods = STANDARD_PERIOD_FORMAT;
+    const cases: readonly [Check, Write, readonly (readonly unknown[])[]][] = [
+      [
+        date.isWritable as Check,
+        date.write as Write,
+        each([
+          ...NO_VALUES,
+          { year: 2026, month: 1, day: 1n },
+          { year: '2026', month: 1, day: 1 },
+          { year: 2026, month: 1 },
+        ]),
+      ],
+      [
+        date.isWritableParts as Check,
+        date.writeParts as Write,
+        [[], [2026n, 1, 1], [2026, '1', 1], [2026, 1, null]],
+      ],
+      [
+        times.isWritable as Check,
+        times.write as Write,
+        each([
+          ...NO_VALUES,
+          { ...noon, nanosecond: 0n },
+          { ...noon, unknownOffset: 'yes' },
+          { hour: 12, minute: 0, second: 0 },
+        ]),
+      ],
+      [
+        times.isWritableParts as Check,
+        times.writeParts as Write,
+        [[], [12, 0, 0, 0n, 0], [12, 0, 0, 0, 0, 1], [12n, 0, 0, 0, 0]],
+      ],
+      [
+        dateTimes.isWritable as Check,
+        dateTimes.write as Write,
+        each([
+          ...NO_VALUES,
+          { ...at, month: 1n },
+          { ...at, offsetMinutes: '0' },
+          { ...at, unknownOffset: 0 },
+          { year: 2026, month: 1, day: 1 },
+          noon,
+        ]),
+      ],
+      [
+        dateTimes.isWritableParts as Check,
+        dateTimes.writeParts as Write,
+        [[], [2026, 1, 1, 12, 0, 0, 0, 0n], [2026, 1, 1, 12, 0, 0, 0, 0, 'no']],
+      ],
+      [
+        dateTimes.isWritableInstant as Check,
+        dateTimes.writeInstant as Write,
+        each([...NO_VALUES, { epochNanoseconds: 5 }, { epochMilliseconds: 5 }]),
+      ],
+      [
+        spans.isWritable as Check,
+        spans.write as Write,
+        each([...NO_VALUES, { nanoseconds: 5 }, { nanoseconds: '5' }]),
+      ],
+      [
+        spans.isWritableParts as Check,
+        spans.writeParts as Write,
+        each([undefined, null, 5, '5', {}, [], { nanoseconds: 5n }]),
+      ],
+      [
+        periods.isWritable as Check,
+        periods.write as Write,
+        each([...NO_VALUES, { months: 5n }, { months: '5' }]),
+      ],
+      [
+        periods.isWritableParts as Check,
+        periods.writeParts as Write,
+        each([undefined, null, 5n, '5', {}, [], { months: 5 }]),
+      ],
+    ];
+    for (const [check, write, given] of cases) {
+      quietOver(check, write, given, TypeError);
+    }
+    for (const format of [date, times, dateTimes, spans, periods]) {
+      quietOver(
+        format.isWritableString as Check,
+        format.writeString as Write,
+        each(NO_TEXTS),
+        TypeError,
+      );
+    }
+  });
+
+  it('answers false of a value of the right shape and a part out of range, where the write throws', () => {
+    const cases: readonly [Check, Write, readonly (readonly unknown[])[]][] = [
+      [
+        STANDARD_DATE_FORMAT.isWritable as Check,
+        STANDARD_DATE_FORMAT.write as Write,
+        each([date(2026, 13, 1), date(2026, 2, 29), date(2026.5, 1, 1)]),
+      ],
+      [
+        STANDARD_DATE_FORMAT.isWritableParts as Check,
+        STANDARD_DATE_FORMAT.writeParts as Write,
+        [
+          [2026, 0, 1],
+          [2026, 1, 32],
+        ],
+      ],
+      [
+        STANDARD_TIME_FORMAT.isWritable as Check,
+        STANDARD_TIME_FORMAT.write as Write,
+        each([
+          { ...noon, hour: 24 },
+          { ...noon, offsetMinutes: 1440 },
+          { ...noon, nanosecond: 1000 },
+        ]),
+      ],
+      [
+        STANDARD_TIME_FORMAT.isWritableParts as Check,
+        STANDARD_TIME_FORMAT.writeParts as Write,
+        [
+          [12, 0, 0, 1e9, 0],
+          [12, 0, 0, 0, 60, true],
+        ],
+      ],
+      [
+        STANDARD_DATE_TIME_FORMAT.isWritable as Check,
+        STANDARD_DATE_TIME_FORMAT.write as Write,
+        each([
+          { ...at, day: 0 },
+          { ...at, second: 60 },
+        ]),
+      ],
+      [
+        STANDARD_DATE_TIME_FORMAT.isWritableParts as Check,
+        STANDARD_DATE_TIME_FORMAT.writeParts as Write,
+        [[2026, 2, 30, 12, 0, 0, 0, 0]],
+      ],
+      [
+        STANDARD_PERIOD_FORMAT.isWritable as Check,
+        STANDARD_PERIOD_FORMAT.write as Write,
+        each([period(1.5), period(Number.NaN)]),
+      ],
+      [
+        STANDARD_PERIOD_FORMAT.isWritableParts as Check,
+        STANDARD_PERIOD_FORMAT.writeParts as Write,
+        each([1.5, Number.POSITIVE_INFINITY]),
+      ],
+    ];
+    for (const [check, write, given] of cases) {
+      quietOver(check, write, given, RangeError);
+    }
   });
 });
 
@@ -608,9 +849,9 @@ describe('an instant', () => {
         epochNanoseconds: bigint;
       }),
     ).toThrow(TypeError);
-    expect(() =>
+    expect(
       STANDARD_DATE_TIME_FORMAT.isWritableInstant(null as unknown as { epochNanoseconds: bigint }),
-    ).toThrow(TypeError);
+    ).toBe(false);
   });
 
   it('is judged by the options as a date-time at UTC', () => {

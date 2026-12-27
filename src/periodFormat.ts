@@ -46,7 +46,7 @@ import {
 } from './options.js';
 import { scanPeriod, spanDetail, type SpanScanFault, type SpanScanLimit } from './spanGrammar.js';
 import { writePeriod } from './text.js';
-import { FEWEST_MONTHS, MOST_MONTHS, periodFault, type Period } from './values.js';
+import { FEWEST_MONTHS, isPeriodTyped, MOST_MONTHS, periodFault, type Period } from './values.js';
 
 /** A bound or the step of a period, which a bound fault names. */
 export type PeriodBoundConstraint = Exclude<PeriodConstraint, LengthConstraint>;
@@ -244,6 +244,11 @@ export interface PeriodFormat {
 
   readonly writeString: (text: string) => string;
 
+  /**
+   * Whether {@link write} would write `period`: false too for months that are no integer, and for
+   * what is no period by its types, where {@link write} throws a `TypeError`, as a `bigint` of
+   * months is. It never throws, and nor do {@link isWritableParts} and {@link isWritableString}.
+   */
   readonly isWritable: (period: Period) => boolean;
 
   readonly isWritableParts: (months: number) => boolean;
@@ -517,17 +522,12 @@ export function periodFormat(options: PeriodFormatOptions = {}): PeriodFormat {
     throw writeRefusal.bound(text, format, broken.constraint, broken.bound);
   };
 
-  const writable = (months: unknown, name: string): boolean => {
-    if (integerFault(months, name) !== undefined) {
-      return false;
-    }
-    const held = months as number;
-    return (
-      isSpelt(held) &&
-      brokenWritten(writePeriod(held)) === undefined &&
-      judgeValue(held) === undefined
-    );
-  };
+  /** Whether a write of `months`, a number, would answer: false too for one that is no integer. */
+  const writable = (months: number): boolean =>
+    Number.isInteger(months) &&
+    isSpelt(months) &&
+    brokenWritten(writePeriod(months)) === undefined &&
+    judgeValue(months) === undefined;
 
   const format: PeriodFormat = Object.freeze({
     options: resolved,
@@ -587,14 +587,10 @@ export function periodFormat(options: PeriodFormatOptions = {}): PeriodFormat {
       }
       throw writeRefusal.bound(text, format, fault.constraint, fault.bound);
     },
-    isWritable: (period: Period) => writable(fieldsOf(period, 'period').months, 'period.months'),
-    isWritableParts: (months: number) => writable(months, 'months'),
-    isWritableString: (text: string) => {
-      if (typeof text !== 'string') {
-        throw new TypeError('text must be a string');
-      }
-      return judge(text, false) !== undefined;
-    },
+    isWritable: (period: Period) => isPeriodTyped(period) && writable(period.months),
+    isWritableParts: (months: number) => typeof months === 'number' && writable(months),
+    isWritableString: (text: string) =>
+      typeof text === 'string' && judge(text, false) !== undefined,
   });
   return format;
 }

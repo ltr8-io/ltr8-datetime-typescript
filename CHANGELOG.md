@@ -37,7 +37,9 @@ What it gains:
 - Its writes `write` of a value, `writeParts` of its parts and `writeString` of a text, each
   answering a string, with `isWritable`, `isWritableParts` and `isWritableString`. A date-time's
   `writeInstant` writes an `Instant` at UTC, its offset of zero as the new option `zeroOffset`,
-  `'unknown'` or `'known'`, says, with `isWritableInstant`.
+  `'unknown'` or `'known'`, says, with `isWritableInstant`. A check never throws: it answers `false`
+  for what is no value, no parts or no string, a `bigint` where a `number` belongs or the reverse,
+  where the write of the same throws a `TypeError`.
 - `DateReadRefusal`, `DateWriteRefusal` and their like, whose methods answer the error a refused read
   or write throws; `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's. A
   read's are handed the very text the read was given, its range and the format, then why. A write's

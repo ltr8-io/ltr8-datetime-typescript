@@ -159,6 +159,23 @@ describe.each(FORMATS)('octets given a %s format', (_name, format, text, other) 
     expect(calls.count).toBe(0);
   });
 
+  it("are refused by the library's refusal, whose detail reads no code of the caller's", () => {
+    const calls = { count: 0 };
+    const refused = `${text}x`;
+    const read = (format as { read: Read }).read;
+    const message = (given: unknown): unknown => {
+      try {
+        read(given);
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return 'nothing thrown';
+    };
+    expect(message(lying(refused, other, calls))).toBe(message(refused));
+    expect(answers(format, lying(refused, other, calls))).toEqual(answers(format, refused));
+    expect(calls.count).toBe(0);
+  });
+
   it('are the octets of a Uint8Array of another realm', () => {
     const foreign: unknown = runInNewContext('new Uint8Array(codes)', {
       codes: [...encode(text)],

@@ -6,25 +6,65 @@
 /** The octets a call of `String.fromCharCode` is given at most. */
 const CHUNK = 4096;
 
+/** A getter of `%TypedArray%.prototype`, the host's own, taken when the module loads. */
+function typedArrayGetter(name: string | symbol): (this: unknown) => unknown {
+  const prototype: unknown = Object.getPrototypeOf(Uint8Array.prototype);
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
+  const get: unknown = descriptor === undefined ? undefined : Reflect.get(descriptor, 'get');
+  if (typeof get !== 'function') {
+    throw new TypeError(`the host has no %TypedArray%.prototype getter of ${String(name)}`);
+  }
+  // Called only by `Reflect.apply`, with the view as its `this`.
+  return get as (this: unknown) => unknown;
+}
+
+const BUFFER = typedArrayGetter('buffer');
+const BYTE_OFFSET = typedArrayGetter('byteOffset');
+const LENGTH = typedArrayGetter('length');
+const TAG = typedArrayGetter(Symbol.toStringTag);
+
+/** Zero octets, which the library hands no caller. */
+const NO_OCTETS = new Uint8Array(0);
+
 /**
- * Whether a value given as a text is one: a caller outside the type checker may give anything. An
- * object that only inherits from `Uint8Array` is an instance of it and no view, and throws where
- * its length is asked.
+ * The text a format judges: a string as it is, and octets as a plain `Uint8Array` the library
+ * makes over the same memory. A `Uint8Array` is known by the host's own mark of one, which a
+ * `Uint8Array` of another realm and a subclass carry, and which a proxy, an object that only
+ * inherits from `Uint8Array.prototype`, an `Array` and any other typed array do not; no getter,
+ * trap or `Symbol.hasInstance` of the caller's is run. The view is made from the `buffer`,
+ * `byteOffset` and `length` the host's own getters answer, so that no `subarray`,
+ * `Symbol.species`, iterator or own property of the caller's is ever reached. A view of no octets, over a detached buffer, or out of its buffer's bounds is zero
+ * octets: the host's `length` answers 0 for each, and no view is made over a detached buffer.
+ * `undefined` where `text` is no text.
  */
-export function isText(text: unknown): text is string | Uint8Array {
-  return typeof text === 'string' || (ArrayBuffer.isView(text) && text instanceof Uint8Array);
+export function plainText(text: unknown): string | Uint8Array | undefined {
+  if (typeof text === 'string') {
+    return text;
+  }
+  if (Reflect.apply(TAG, text, []) !== 'Uint8Array') {
+    return undefined;
+  }
+  const length = Reflect.apply(LENGTH, text, []) as number;
+  if (length === 0) {
+    return NO_OCTETS;
+  }
+  const buffer = Reflect.apply(BUFFER, text, []) as ArrayBufferLike;
+  const offset = Reflect.apply(BYTE_OFFSET, text, []) as number;
+  return new Uint8Array(buffer, offset, length);
 }
 
 /** @throws TypeError if `text` is neither a string nor a `Uint8Array` */
 export function checkedText(text: unknown): string | Uint8Array {
-  if (!isText(text)) {
+  const plain = plainText(text);
+  if (plain === undefined) {
     throw new TypeError('text must be a string or a Uint8Array');
   }
-  return text;
+  return plain;
 }
 
 /**
- * The range `from` to `to` of `text`, the whole of it where they are not given.
+ * The range `from` to `to` of `text`, the whole of it where they are not given. `text` is one
+ * {@link plainText} answered.
  *
  * @throws RangeError if they are not integers with `0 <= from <= to <= text.length`
  */
@@ -50,20 +90,26 @@ export function rangeOf(
 }
 
 /**
- * `from` to `to` of `text`: the text itself where the range is all of it, else a slice or a view.
+ * `from` to `to` of `text`, one {@link plainText} answered: the text itself where the range is all
+ * of it, else a slice, or a plain view the library makes over the same memory.
  */
 export function part(text: string | Uint8Array, from: number, to: number): string | Uint8Array {
   if (from === 0 && to === text.length) {
     return text;
   }
-  return typeof text === 'string' ? text.slice(from, to) : text.subarray(from, to);
+  if (typeof text === 'string') {
+    return text.slice(from, to);
+  }
+  return from === to ? NO_OCTETS : new Uint8Array(text.buffer, text.byteOffset + from, to - from);
 }
 
 /**
  * The text a scanner reads: a string as it is, and octets as the characters of their values, one
  * a UTF-16 unit, so that an index into the one is the index into the other. Every character of
  * every form is ASCII, where an octet of UTF-8 is its character; an octet past ASCII is a
- * character past it, which no form holds, and is refused where it stands as any other is.
+ * character past it, which no form holds, and is refused where it stands as any other is. `text`
+ * is one {@link plainText} answered; its octets are handed to `String.fromCharCode` as a list,
+ * read by index, a chunk at a time.
  */
 export function scannerText(text: string | Uint8Array): string {
   if (typeof text === 'string') {
@@ -71,7 +117,8 @@ export function scannerText(text: string | Uint8Array): string {
   }
   let out = '';
   for (let at = 0; at < text.length; at += CHUNK) {
-    out += String.fromCharCode(...text.subarray(at, at + CHUNK));
+    const chunk = part(text, at, Math.min(at + CHUNK, text.length));
+    out += Reflect.apply(String.fromCharCode, undefined, chunk) as string;
   }
   return out;
 }
@@ -106,53 +153,60 @@ export interface Reads<V> {
 export function readsOf<V extends object, R extends object>(judging: Judging<V, R>): Reads<V> {
   const { judge, isRefused, refuse } = judging;
   const judged = (text: string | Uint8Array, from?: number, to?: number): V => {
-    const checked = checkedText(text);
-    const [start, end] = rangeOf(checked, from, to);
-    const answer = judge(part(checked, start, end), true);
+    const plain = checkedText(text);
+    const [start, end] = rangeOf(plain, from, to);
+    const answer = judge(part(plain, start, end), true);
     if (answer === undefined) {
       throw new Error('a judgement that explains answered nothing');
     }
     if (isRefused(answer)) {
-      throw refuse(checked, start, end, answer);
+      // The refusal is handed the text the caller gave, as it gave it.
+      throw refuse(text, start, end, answer);
     }
     return answer;
   };
+  /** The plain text and the range of a text the format admits, or `undefined`. */
   const quietRange = (
     text: string | Uint8Array,
     from: number | undefined,
     to: number | undefined,
-  ): readonly [number, number] | undefined => {
-    if (!isText(text)) {
+  ): readonly [string | Uint8Array, number, number] | undefined => {
+    const plain = plainText(text);
+    if (plain === undefined) {
       return undefined;
     }
-    const range = rangeOf(text, from, to);
-    return judge(part(text, range[0], range[1]), false) === undefined ? undefined : range;
+    const [start, end] = rangeOf(plain, from, to);
+    return judge(part(plain, start, end), false) === undefined ? undefined : [plain, start, end];
   };
   return {
     judged,
     quiet: (text, from, to) => {
-      if (!isText(text)) {
+      const plain = plainText(text);
+      if (plain === undefined) {
         return undefined;
       }
-      const [start, end] = rangeOf(text, from, to);
-      const answer = judge(part(text, start, end), false);
+      const [start, end] = rangeOf(plain, from, to);
+      const answer = judge(part(plain, start, end), false);
       return answer === undefined || isRefused(answer) ? undefined : answer;
     },
     readString: (text, from, to) => {
-      const checked = checkedText(text);
-      const [start, end] = rangeOf(checked, from, to);
-      judged(checked, start, end);
-      return asGiven(checked, start, end);
+      const plain = checkedText(text);
+      const [start, end] = rangeOf(plain, from, to);
+      judged(text, start, end);
+      return asGiven(plain, start, end);
     },
     tryReadString: (text, from, to) => {
-      const range = quietRange(text, from, to);
-      return range === undefined ? undefined : asGiven(text, range[0], range[1]);
+      const admitted = quietRange(text, from, to);
+      return admitted === undefined ? undefined : asGiven(...admitted);
     },
     isValid: (text, from, to) => quietRange(text, from, to) !== undefined,
   };
 }
 
-/** The range of a text a format reads, as the string it is: every text a format reads is ASCII. */
+/**
+ * The range of a text a format reads, one {@link plainText} answered, as the string it is: every
+ * text a format reads is ASCII.
+ */
 function asGiven(text: string | Uint8Array, from: number, to: number): string {
   return scannerText(part(text, from, to));
 }
@@ -181,7 +235,10 @@ export function answered<T>(value: T): T {
 }
 
 /**
- * The refusal given, or `fallback` where none is.
+ * The refusal given, or `fallback` where none is. Each of `methods` is read from the refusal given
+ * once, here, and held in a frozen record that calls it with the caller's object as `this`, so that
+ * a method reassigned or deleted after the format is made, or a getter that answers another
+ * function later, changes nothing of what the format calls.
  *
  * @throws TypeError if one is given that is not an object with each of `methods` a function
  */
@@ -198,12 +255,15 @@ export function settledRefusal<R>(
   if (typeof given !== 'object' || given === null) {
     throw new TypeError(`${name} must be an object`);
   }
+  const held: Record<string, (...args: unknown[]) => unknown> = {};
   for (const method of methods) {
-    if (typeof (given as Record<string, unknown>)[method] !== 'function') {
+    const read: unknown = (given as Readonly<Record<string, unknown>>)[method];
+    if (typeof read !== 'function') {
       throw new TypeError(`${name}.${method} must be a function`);
     }
+    held[method] = (...args: unknown[]): unknown => Reflect.apply(read, given, args);
   }
-  return refusal;
+  return Object.freeze(held) as R;
 }
 
 /**
@@ -286,14 +346,15 @@ export function expectedAt(
   reason: string,
   index: number,
 ): string {
+  const plain = plainText(text);
   if (
-    !isText(text) ||
+    plain === undefined ||
     !(Number.isInteger(from) && Number.isInteger(to) && 0 <= from && from <= to) ||
-    to > text.length
+    to > plain.length
   ) {
     return '';
   }
-  const found = scan(scannerText(part(text, from, to))) as {
+  const found = scan(scannerText(part(plain, from, to))) as {
     readonly reason?: unknown;
     readonly index?: unknown;
     readonly expected?: unknown;
@@ -309,6 +370,8 @@ export function expectedAt(
 /** The option on a text's length that refuses it, as a format judges it. */
 export interface LengthFault {
   readonly length: 'MIN_LENGTH' | 'MAX_LENGTH';
+  /** The length of the text judged, in code points. */
+  readonly count: number;
 }
 
 /** A value off the grid `fractionDigits` sets. */

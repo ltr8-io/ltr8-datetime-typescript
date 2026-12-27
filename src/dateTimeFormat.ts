@@ -38,6 +38,7 @@ import {
   refusal,
   requireNone,
   requireOptions,
+  heldBounds,
   resolvedBounds,
   zReadingOutOfRange,
   type Bounds,
@@ -47,6 +48,8 @@ import {
 import { writeDate } from './text.js';
 import { timeOfParts, timePartsFault, timeText } from './timeFormat.js';
 import {
+  DATE_FIELDS,
+  TIME_FIELDS,
   areNumbers,
   dateTimeFault,
   dateTimeOrder,
@@ -447,6 +450,7 @@ const DATE_TIME: Kind<OffsetDateTime> = {
       day: dateTime.day,
       ...timeCopy(dateTime),
     }),
+  fields: [...DATE_FIELDS, ...TIME_FIELDS],
 };
 
 type DateTimeFault =
@@ -470,8 +474,26 @@ function zeroOffsetOutOfRange(zeroOffset: unknown): OptionViolation<'zeroOffset'
     : [{ rule: 'OUT_OF_RANGE', option: 'zeroOffset', message: zeroOffsetFault() }];
 }
 
-function violationsOf(options: DateTimeFormatOptions): OptionViolation<DateTimeOptionName>[] {
+/** The options of a format but its refusals. */
+type HeldDateTimeOptions = Omit<DateTimeFormatOptions, 'readRefusal' | 'writeRefusal'>;
+
+/**
+ * The options of a date-time format but its refusals, each read once and held, so that what is
+ * judged is what is kept.
+ */
+function heldOptions(options: DateTimeFormatOptions): HeldDateTimeOptions {
   requireOptions(options);
+  const bounds = heldBounds(options, DATE_TIME);
+  const { fractionDigits, zReading, zeroOffset } = options;
+  return {
+    ...bounds,
+    ...(fractionDigits === undefined ? {} : { fractionDigits }),
+    ...(zReading === undefined ? {} : { zReading }),
+    ...(zeroOffset === undefined ? {} : { zeroOffset }),
+  };
+}
+
+function violationsOf(options: HeldDateTimeOptions): OptionViolation<DateTimeOptionName>[] {
   return [
     ...boundsOutOfRange(options, DATE_TIME),
     ...boundConflicts(options, {
@@ -499,7 +521,7 @@ function violationsOf(options: DateTimeFormatOptions): OptionViolation<DateTimeO
 export function dateTimeOptionViolations(
   options: DateTimeFormatOptions,
 ): readonly OptionViolation<DateTimeOptionName>[] {
-  return violationsOf(options).map((violation) => Object.freeze(violation));
+  return violationsOf(heldOptions(options)).map((violation) => Object.freeze(violation));
 }
 
 /**
@@ -615,13 +637,13 @@ function instantParts(nanoseconds: bigint): readonly [bigint, number] {
  *   given that is not an object of its methods
  */
 export function dateTimeFormat(options: DateTimeFormatOptions = {}): DateTimeFormat {
-  requireNone(violationsOf(options));
-  const bounds = resolvedBounds(options, DATE_TIME);
-  const fractionDigits =
-    options.fractionDigits === undefined ? undefined : options.fractionDigits + 0;
+  const held = heldOptions(options);
+  requireNone(violationsOf(held));
+  const bounds = resolvedBounds(held, DATE_TIME);
+  const fractionDigits = held.fractionDigits === undefined ? undefined : held.fractionDigits + 0;
   const step = fractionStep(fractionDigits);
-  const reading = zReadingOf(options.zReading);
-  const zeroOffset = zeroOffsetOf(options.zeroOffset);
+  const reading = zReadingOf(held.zReading);
+  const zeroOffset = zeroOffsetOf(held.zeroOffset);
   const readRefusal = settledRefusal(
     options.readRefusal,
     'readRefusal',

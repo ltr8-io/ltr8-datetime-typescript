@@ -5,6 +5,65 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+Formats in place of the parsers, for ltr8-io/ltr8-io-standards#99, as the Java port's are. Against
+1.0.0 it removes released names and changes answers; it is not released, and no version is set for
+it.
+
+What a caller of 1.0.0 loses:
+
+- `parseDate`, `tryParseDate`, `isValidDate`, `dateRefusal` and `dateText`, and the same five of a
+  time, a date-time, a duration and a period. `timeText` and `dateTimeText` took `{ zReading }`; a
+  format holds it.
+- `dateParser`, `timeParser`, `dateTimeParser`, `durationParser` and `periodParser`, with a parser's
+  `parse`, `tryParse`, `isValid`, `refusal`, `violation` and `options`, and the types `DateOptions`,
+  `DateParser` and their like and `OffsetTextOptions`.
+- The refusal as data: `DateRefusal`, `TimeRefusal`, `DateTimeRefusal`, `DurationRefusal`,
+  `PeriodRefusal`, `DateTimeSyntaxRefusal`, `DateTimeLimitRefusal`, `SpanSyntaxRefusal`,
+  `SpanLimitRefusal` and each `…ConstraintRefusal`. The errors carry the same.
+
+What it gains:
+
+- `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat` and `PeriodFormat`: each one frozen
+  object that reads its type and writes it, made by `dateFormat(options)` and its like.
+  `STANDARD_DATE_FORMAT` and its like are the formats of no option. `format.options` answers the
+  options in force, the defaults included: `zReading` `'rfc9557'`, `zeroOffset` `'unknown'`,
+  `minLength` 0 and `maxLength` 64.
+- Its reads `read`, `readValue` and `readString`, with a `tryRead…` beside each and `isValid`, each
+  of a string or a `Uint8Array`, whole or a range `from` to `to`, an index into the whole text. A
+  range is new: 1.0.0 read no part of a larger text. `readValue` hands a caller's function the parts
+  of the value, `DateValue` and its like, after the whole text is judged.
+- The reads of a host figure: `readInstant` of a date-time, its `EpochInstant`; `readNanoseconds` of
+  a duration, a `bigint`; and `readMonths` of a period, a `number`; each with its `tryRead…`.
+- Its writes `write` of a value, `writeParts` of its parts and `writeString` of a text, each
+  answering a string, with `isWritable`, `isWritableParts` and `isWritableString`. A date-time's
+  `writeInstant` writes an `Instant` at UTC, its offset of zero as the new option `zeroOffset`,
+  `'unknown'` or `'known'`, says, with `isWritableInstant`.
+- `DateReadRefusal`, `DateWriteRefusal` and their like, whose methods answer the error a refused read
+  or write throws; `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's. A
+  read's are handed the very text the read was given, its range and the format, then why. A write's
+  are handed the text the write would answer, never the value; a write's `length` no text; its
+  `unwritable` the format and the reason alone.
+- `ZeroOffset`, `Instant`, `LengthConstraint`, `LengthOptions`, the bound constraints of each format
+  and the resolved options of each.
+
+What changed:
+
+- A write is judged by the format's options, as a read is: its bounds, `fractionDigits`,
+  `multipleOf`, and a span's `minLength` and `maxLength`. A duration read as `P1D` under a
+  `maxLength` of 3 is written `PT24H`, and refused for `MAX_LENGTH`: a bound judges a spelling.
+- A write of parts judges them in one order: a part no value has, as month 13 or a day 30 of
+  February, a `RangeError`, or a part of the wrong type, a `TypeError`; then a value the form
+  cannot spell, a `DateTimeTextError` of `YEAR` or a `SpanTextError` of `MAGNITUDE` or
+  `MONTHS_RANGE`; then the options. 1.0.0's `dateText` refused year 10000 before month 13. A
+  non-integer count of months is a `RangeError`, `not an integer`.
+- A duration past 2^63 - 1 nanoseconds or a period past a signed 32-bit count, given to a write,
+  is refused as a `SpanTextError`. 1.0.0's `parser.violation` threw a `RangeError` of it.
+- A value function that answers `null` or `undefined` is the caller's fault, a `TypeError`.
+
+The values, their orders, `dateTimeInstant`, the reasons, the constraints, the limits, the errors,
+`dateOptionViolations` and its like, and `isDateTimeParserError` and `isSpanParserError` are
+unchanged.
+
 ## 1.0.0 - 2026-12-17
 
 The first release. It implements the project's contract at its first version, and passes the

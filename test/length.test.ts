@@ -2,22 +2,16 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   DurationConstraintError,
+  durationFormat,
   durationOptionViolations,
-  durationParser,
-  durationRefusal,
-  durationText,
-  isValidDuration,
-  isValidPeriod,
-  parseDuration,
-  parsePeriod,
   PeriodConstraintError,
+  periodFormat,
   periodOptionViolations,
-  periodParser,
-  periodRefusal,
   SpanSyntaxError,
-  tryParseDuration,
-  tryParsePeriod,
+  STANDARD_DURATION_FORMAT,
+  STANDARD_PERIOD_FORMAT,
 } from '../src/index.js';
+import { refusalOf, violationOf } from './support.js';
 import { duration, NOT_A_TEXT, NOT_STRINGS, period } from './values.js';
 
 /**
@@ -28,10 +22,9 @@ import { duration, NOT_A_TEXT, NOT_STRINGS, period } from './values.js';
 type Text = string | Uint8Array;
 
 interface Reads {
-  readonly parse: (text: Text) => unknown;
-  readonly tryParse: (text: Text) => unknown;
+  readonly read: (text: Text) => unknown;
+  readonly tryRead: (text: Text) => unknown;
   readonly isValid: (text: Text) => boolean;
-  readonly refusal: (text: Text) => object | undefined;
 }
 
 interface Lengths {
@@ -57,12 +50,11 @@ const FORMATS: readonly Format[] = [
   {
     name: 'duration',
     plain: {
-      parse: parseDuration,
-      tryParse: tryParseDuration,
-      isValid: isValidDuration,
-      refusal: durationRefusal,
+      read: STANDARD_DURATION_FORMAT.read,
+      tryRead: STANDARD_DURATION_FORMAT.tryRead,
+      isValid: STANDARD_DURATION_FORMAT.isValid,
     },
-    parser: durationParser,
+    parser: durationFormat,
     violations: durationOptionViolations,
     error: DurationConstraintError,
     held: 'duration',
@@ -72,12 +64,11 @@ const FORMATS: readonly Format[] = [
   {
     name: 'period',
     plain: {
-      parse: parsePeriod,
-      tryParse: tryParsePeriod,
-      isValid: isValidPeriod,
-      refusal: periodRefusal,
+      read: STANDARD_PERIOD_FORMAT.read,
+      tryRead: STANDARD_PERIOD_FORMAT.tryRead,
+      isValid: STANDARD_PERIOD_FORMAT.isValid,
     },
-    parser: periodParser,
+    parser: periodFormat,
     violations: periodOptionViolations,
     error: PeriodConstraintError,
     held: 'period',
@@ -110,12 +101,12 @@ function expectRefused(
   constraint: string,
   bound: number,
 ): void {
-  const answered = reads.refusal(text);
+  const answered = refusalOf(reads, text);
   expect(answered).toStrictEqual({ constraint, bound });
   expect(Object.isFrozen(answered)).toBe(true);
-  expect(reads.tryParse(text)).toBeUndefined();
+  expect(reads.tryRead(text)).toBeUndefined();
   expect(reads.isValid(text)).toBe(false);
-  const error = thrownBy(() => reads.parse(text));
+  const error = thrownBy(() => reads.read(text));
   expect(error).toBeInstanceOf(format.error);
   expect(error).toBeInstanceOf(RangeError);
   expect(error).toMatchObject({ constraint, bound });
@@ -128,20 +119,20 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
 
   it('is at most 64 where no other is given', () => {
     for (const reads of [plain, parser(), parser({})]) {
-      expect(reads.parse(ofLength(64))).toEqual(value);
-      expect(reads.parse(octets(ofLength(64)))).toEqual(value);
+      expect(reads.read(ofLength(64))).toEqual(value);
+      expect(reads.read(octets(ofLength(64)))).toEqual(value);
       for (const text of [ofLength(65), 'x'.repeat(65), ofLength(1 << 20)]) {
         expectRefused(format, reads, text, 'MAX_LENGTH', 64);
         expectRefused(format, reads, octets(text), 'MAX_LENGTH', 64);
       }
-      expect(thrownBy(() => reads.parse('x'.repeat(64)))).toBeInstanceOf(SpanSyntaxError);
+      expect(thrownBy(() => reads.read('x'.repeat(64)))).toBeInstanceOf(SpanSyntaxError);
     }
-    expect(parser().options).toStrictEqual({ maxLength: 64 });
+    expect(parser().options).toStrictEqual({ minLength: 0, maxLength: 64 });
   });
 
   it('is raised to 512, and no further', () => {
     const longest = parser({ maxLength: 512 });
-    expect(longest.parse(ofLength(512))).toEqual(value);
+    expect(longest.read(ofLength(512))).toEqual(value);
     expectRefused(format, longest, ofLength(513), 'MAX_LENGTH', 512);
   });
 
@@ -152,10 +143,10 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
       expectRefused(format, between, text, 'MIN_LENGTH', 4);
       expectRefused(format, between, octets(text), 'MIN_LENGTH', 4);
     }
-    expect(between.parse(ofLength(4))).toEqual(value);
-    expect(between.parse(ofLength(5))).toEqual(value);
+    expect(between.read(ofLength(4))).toEqual(value);
+    expect(between.read(ofLength(5))).toEqual(value);
     expectRefused(format, between, ofLength(6), 'MAX_LENGTH', 5);
-    expect(between.refusal('xxxx')).toMatchObject({ reason: 'DESIGNATOR' });
+    expect(refusalOf(between, 'xxxx')).toMatchObject({ reason: 'DESIGNATOR' });
   });
 
   it('is of code points, a lone surrogate counting one', () => {
@@ -174,7 +165,7 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
       ['\u0080a', 2],
       ['a\u{10000}', 2],
     ] as const) {
-      expect(parser({ minLength: points, maxLength: points }).refusal(text)).toHaveProperty(
+      expect(refusalOf(parser({ minLength: points, maxLength: points }), text)).toHaveProperty(
         'reason',
       );
       if (points > 1) {
@@ -195,7 +186,7 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
       [[0x50, 0xe2, 0x82], 2],
     ] as const) {
       const text = Uint8Array.from(given);
-      expect(parser({ minLength: points, maxLength: points }).refusal(text)).toHaveProperty(
+      expect(refusalOf(parser({ minLength: points, maxLength: points }), text)).toHaveProperty(
         'reason',
       );
       if (points > 1) {
@@ -210,25 +201,25 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
       const within = character.repeat(64);
       const past = character.repeat(65);
       for (const reads of [plain, parser()]) {
-        expect(reads.refusal(within)).toHaveProperty('reason');
-        expect(reads.refusal(octets(within))).toHaveProperty('reason');
+        expect(refusalOf(reads, within)).toHaveProperty('reason');
+        expect(refusalOf(reads, octets(within))).toHaveProperty('reason');
         expectRefused(format, reads, past, 'MAX_LENGTH', 64);
         expectRefused(format, reads, octets(past), 'MAX_LENGTH', 64);
       }
     }
     const lone = '\ud800'.repeat(64);
-    expect(plain.refusal(lone)).toHaveProperty('reason');
+    expect(refusalOf(plain, lone)).toHaveProperty('reason');
     expectRefused(format, plain, `${lone}\ud800`, 'MAX_LENGTH', 64);
     const broken = new Uint8Array(64 * 3).fill(0x80);
     expectRefused(format, plain, broken, 'MAX_LENGTH', 64);
-    expect(plain.refusal(broken.subarray(0, 64))).toHaveProperty('reason');
+    expect(refusalOf(plain, broken.subarray(0, 64))).toHaveProperty('reason');
   });
 
   it('is stated by the message, with nothing of the text', () => {
-    expect(thrownBy(() => plain.parse('x'.repeat(65)))).toMatchObject({
+    expect(thrownBy(() => plain.read('x'.repeat(65)))).toMatchObject({
       message: 'the text is longer than maxLength, 64 code points',
     });
-    expect(thrownBy(() => parser({ minLength: 5 }).parse(octets('P1M')))).toMatchObject({
+    expect(thrownBy(() => parser({ minLength: 5 }).read(octets('P1M')))).toMatchObject({
       message: 'the text is shorter than minLength, 5 code points',
     });
   });
@@ -254,7 +245,7 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
       }
     }
     expect(parser({ minLength: -0 }).options).toStrictEqual({ minLength: 0, maxLength: 64 });
-    expect(parser({ maxLength: 1 }).options).toStrictEqual({ maxLength: 1 });
+    expect(parser({ maxLength: 1 }).options).toStrictEqual({ minLength: 0, maxLength: 1 });
     expect(violations({ minLength: 900, maxLength: 0 })).toHaveLength(2);
     expect(violations({ minLength: 2, maxLength: 0 })).toHaveLength(1);
   });
@@ -277,9 +268,9 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
     for (const given of [...NOT_STRINGS, Object.create(Uint8Array.prototype)]) {
       const text = given as string;
       for (const reads of [plain, parser({ minLength: 2 })]) {
-        expect(() => reads.parse(text)).toThrow(new TypeError(NOT_A_TEXT));
-        expect(() => reads.refusal(text)).toThrow(new TypeError(NOT_A_TEXT));
-        expect(reads.tryParse(text)).toBeUndefined();
+        expect(() => reads.read(text)).toThrow(new TypeError(NOT_A_TEXT));
+        expect(() => refusalOf(reads, text)).toThrow(new TypeError(NOT_A_TEXT));
+        expect(reads.tryRead(text)).toBeUndefined();
         expect(reads.isValid(text)).toBe(false);
       }
     }
@@ -287,12 +278,25 @@ describe.each(FORMATS)('the length of the text of a $name', (format) => {
 });
 
 describe('a length', () => {
-  it('is judged before every other option, and is no value', () => {
-    const parser = durationParser({ maxLength: 6, max: duration(0n) });
-    expect(parser.refusal('PT0001S')).toStrictEqual({ constraint: 'MAX_LENGTH', bound: 6 });
-    expect(parser.refusal('PT001S')).toStrictEqual({ constraint: 'MAX' });
-    expect(durationParser({ maxLength: 4 }).violation(parseDuration('PT100H'))).toBeUndefined();
-    expect(periodParser({ maxLength: 3 }).violation(parsePeriod('P100Y'))).toBeUndefined();
+  it('is judged before every other option, of a text read and of the text a write spells', () => {
+    const format = durationFormat({ maxLength: 6, max: duration(0n) });
+    expect(refusalOf(format, 'PT0001S')).toStrictEqual({ constraint: 'MAX_LENGTH', bound: 6 });
+    expect(refusalOf(format, 'PT001S')).toStrictEqual({ constraint: 'MAX' });
+    // A write judges the length of the one text it spells, which 1.0's violation, of a value
+    // alone, did not.
+    expect(
+      violationOf(durationFormat({ maxLength: 4 }), STANDARD_DURATION_FORMAT.read('PT100H')),
+    ).toBe('MAX_LENGTH');
+    expect(violationOf(format, duration(3_600_000_000_000n))).toBe('MAX');
+    expect(violationOf(format, duration(3_600_000_000_000_000n))).toBe('MAX_LENGTH');
+    expect(violationOf(periodFormat({ maxLength: 3 }), STANDARD_PERIOD_FORMAT.read('P100Y'))).toBe(
+      'MAX_LENGTH',
+    );
+    expect(violationOf(periodFormat({ maxLength: 3 }), period(12))).toBeUndefined();
+    // The write rule's one exception: P1D is read within 3 and written PT24H, which is longer.
+    const tight = durationFormat({ maxLength: 3 });
+    expect(violationOf(tight, tight.read('P1D'))).toBe('MAX_LENGTH');
+    expect(violationOf(durationFormat({ minLength: 5 }), duration(0n))).toBe('MIN_LENGTH');
   });
 
   it('is listed before what else is wrong with the options', () => {
@@ -306,8 +310,8 @@ describe('a length', () => {
   });
 
   it('is not of a text that is written', () => {
-    const parser = durationParser({ maxLength: 3 });
-    expect(durationText(parser.parse('P3W'))).toBe('PT504H');
+    const parser = durationFormat({ maxLength: 3 });
+    expect(STANDARD_DURATION_FORMAT.write(parser.read('P3W'))).toBe('PT504H');
   });
 });
 

@@ -2,60 +2,39 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DateConstraintError,
+  dateFormat,
   dateOptionViolations,
-  dateParser,
-  dateRefusal,
-  dateText,
   DateTimeConstraintError,
+  dateTimeFormat,
+  dateTimeInstant,
   DateTimeLimitError,
   dateTimeOptionViolations,
-  dateTimeParser,
-  dateTimeRefusal,
   DateTimeSyntaxError,
-  dateTimeText,
   DateTimeTextError,
   DurationConstraintError,
+  durationFormat,
   durationOptionViolations,
-  durationParser,
-  durationRefusal,
-  durationText,
-  isValidDate,
-  isValidDateTime,
-  isValidDuration,
-  isValidPeriod,
-  isValidTime,
-  parseDate,
-  parseDateTime,
-  parseDuration,
-  parsePeriod,
-  parseTime,
   PeriodConstraintError,
+  periodFormat,
   periodOptionViolations,
-  periodParser,
-  periodRefusal,
-  periodText,
   SpanLimitError,
   SpanSyntaxError,
   SpanTextError,
+  STANDARD_DATE_FORMAT,
+  STANDARD_DATE_TIME_FORMAT,
+  STANDARD_DURATION_FORMAT,
+  STANDARD_PERIOD_FORMAT,
+  STANDARD_TIME_FORMAT,
   TimeConstraintError,
+  timeFormat,
   timeOptionViolations,
-  timeParser,
-  timeRefusal,
-  timeText,
-  tryParseDate,
-  tryParseDateTime,
-  tryParseDuration,
-  tryParsePeriod,
-  tryParseTime,
   type DateTimeLimit,
-  type DateTimeOptions,
   type Duration,
   type OffsetDateTime,
   type OffsetTime,
   type Period,
   type PlainDate,
   type SpanLimit,
-  type TimeOptions,
   type ZReading,
 } from '../../src/index.js';
 import {
@@ -69,18 +48,21 @@ import {
   type HubCase,
   type Json,
   jsonDiffers,
+  judgeOptions,
   judgeRead,
   judgeWrite,
   outcomeOf,
+  type Question,
   suiteLimits,
   type SyntaxRefusal,
 } from './suite.js';
 
 /**
- * ltr8-datetime's stated cases, each asked of every entry point of `src/`: the three
- * reads of a text and the three of a parser, and the refusal answered as data by each, all of
- * the text and of its UTF-8 octets; the writer, a parser's `violation`, and the two judges of a
- * parser's options.
+ * ltr8-datetime's stated cases, each asked of every format's entry points: the reads of a value,
+ * of what a value function makes of its parts, of the text as given and of the host's own figure,
+ * each of a string, a range of one, UTF-8, a view of it and a range of it, by the format the case's
+ * options make and, where it sets none, by the standard format too; the write of a text, of a
+ * value and of its parts, and their checks; and the options no format is made of.
  */
 
 const LENGTHS = ['min_length', 'max_length'];
@@ -176,11 +158,6 @@ const NEGATIVE_LIMIT_BOUNDS: Readonly<
   MONTHS_RANGE: [-(2n ** 31n)],
 };
 
-/** Whether a text, or its UTF-8 octets, begins with `-`. */
-function isNegative(given: string | Uint8Array): boolean {
-  return typeof given === 'string' ? given.startsWith('-') : given[0] === 0x2d;
-}
-
 /**
  * The README's list of limits, `## The limits`, as the shared reader gives it: each reason that is
  * a limit, and the formats that read it. A case refused with one of them for one of those formats
@@ -235,39 +212,51 @@ function asStated(
   };
 }
 
-/**
- * A refusal the library answers as data, as much of it as a case states: every refusal type of
- * the five formats is one.
- */
-type Answered = Refused | { readonly constraint: string };
+/** What every format of the library answers, as much of it as a case asks. */
+interface AnyFormat<V> {
+  readonly read: (text: string | Uint8Array, from?: number, to?: number) => V;
+  readonly tryRead: (text: string | Uint8Array, from?: number, to?: number) => V | undefined;
+  readonly readString: (text: string | Uint8Array, from?: number, to?: number) => string;
+  readonly tryReadString: (
+    text: string | Uint8Array,
+    from?: number,
+    to?: number,
+  ) => string | undefined;
+  readonly isValid: (text: string | Uint8Array, from?: number, to?: number) => boolean;
+  readonly write: (value: V) => string;
+  readonly writeString: (text: string) => string;
+  readonly isWritable: (value: V) => boolean;
+  readonly isWritableString: (text: string) => boolean;
+}
 
-/** A parser of the library, as much of it as a case asks. */
-interface Parser<V> {
-  readonly parse: (text: string | Uint8Array) => V;
-  readonly tryParse: (text: string | Uint8Array) => V | undefined;
-  readonly isValid: (text: string | Uint8Array) => boolean;
-  readonly refusal: (text: string | Uint8Array) => Answered | undefined;
-  readonly violation: (value: V) => string | undefined;
+/**
+ * A read of a format that answers something of a text but the value: the value function's fold of
+ * its parts, or the host's own figure, with what the case states it as.
+ */
+interface OtherRead {
+  readonly name: string;
+  readonly read: (text: string | Uint8Array, from?: number, to?: number) => Json;
+  readonly tryRead: (text: string | Uint8Array, from?: number, to?: number) => Json | undefined;
+  /** What the read answers of the value a case accepts. */
+  readonly expected: (accepted: Readonly<Record<string, Json>>) => Json;
 }
 
 /** The entry points the library gives one format, and its value beside a case's fields. */
-interface Kit<V> {
+interface Kit<V, F extends AnyFormat<V>> {
   readonly name: string;
-  /** The name of the format's refusal function, `dateRefusal`. */
-  readonly refusalName: string;
-  readonly parse: (text: string | Uint8Array) => V;
-  readonly tryParse: (text: string | Uint8Array) => V | undefined;
-  readonly isValid: (text: string | Uint8Array) => boolean;
-  readonly refusal: (text: string | Uint8Array) => Answered | undefined;
-  /** The text of a value, written under the reading of `Z` a case's options name, if any. */
-  readonly text: (value: V, options: Readonly<Record<string, Json>>) => string;
-  /** The parser of the case's options, each bound and step read by the format's own `parse`. */
-  readonly parser: (options: Readonly<Record<string, Json>>) => Parser<V>;
+  readonly standard: F;
+  /** The format of the case's options, each bound and step read by the standard format. */
+  readonly make: (options: Readonly<Record<string, Json>>) => F;
   readonly optionViolations: (options: Readonly<Record<string, Json>>) => readonly unknown[];
+  /** The reads of `format` that answer something else of the text. */
+  readonly others: (format: F) => readonly OtherRead[];
   /** The value as a case states one read. */
   readonly fields: (value: V) => Json;
   /** The library's value of the fields a case states, which may be one no read gives. */
   readonly value: (fields: Readonly<Record<string, Json>>) => V;
+  /** The write of the parts of the fields a case states, and its check. */
+  readonly writeParts: (format: F, fields: Readonly<Record<string, Json>>) => string;
+  readonly isWritableParts: (format: F, fields: Readonly<Record<string, Json>>) => boolean;
   /** The library's syntax or limit refusal in what was thrown. */
   readonly syntax: (thrown: unknown) => Refused | undefined;
   readonly constraint: (thrown: unknown) => string | undefined;
@@ -297,19 +286,19 @@ function text(options: Readonly<Record<string, Json>>, name: string): string | u
   return held;
 }
 
-/** The four bounds of a case's options, each read from its text by the format's `parse`. */
+/** The four bounds of a case's options, each read from its text by the standard format. */
 function bounds<V>(
   options: Readonly<Record<string, Json>>,
-  parse: (text: string) => V,
+  read: (text: string) => V,
 ): { min?: V; exclusiveMin?: V; max?: V; exclusiveMax?: V } {
-  const read = (name: string): V | undefined => {
+  const of = (name: string): V | undefined => {
     const held = text(options, name);
-    return held === undefined ? undefined : parse(held);
+    return held === undefined ? undefined : read(held);
   };
-  const min = read('min');
-  const exclusiveMin = read('exclusive_min');
-  const max = read('max');
-  const exclusiveMax = read('exclusive_max');
+  const min = of('min');
+  const exclusiveMin = of('exclusive_min');
+  const max = of('max');
+  const exclusiveMax = of('exclusive_max');
   return {
     ...(min === undefined ? {} : { min }),
     ...(exclusiveMin === undefined ? {} : { exclusiveMin }),
@@ -346,10 +335,10 @@ function lengths(options: Readonly<Record<string, Json>>): {
 
 function multipleOf<V>(
   options: Readonly<Record<string, Json>>,
-  parse: (text: string) => V,
+  read: (text: string) => V,
 ): { multipleOf?: V } {
   const held = text(options, 'multiple_of');
-  return held === undefined ? {} : { multipleOf: parse(held) };
+  return held === undefined ? {} : { multipleOf: read(held) };
 }
 
 /** `MIN` as a case names it, `min`. */
@@ -426,142 +415,279 @@ function timeOf(fields: Readonly<Record<string, Json>>): OffsetTime {
   };
 }
 
-const DATE: Kit<PlainDate> = {
-  name: 'Date',
-  refusalName: 'dateRefusal',
-  parse: parseDate,
-  tryParse: tryParseDate,
-  isValid: isValidDate,
-  refusal: dateRefusal,
-  text: dateText,
-  parser: (options) => dateParser(bounds(options, parseDate)),
-  optionViolations: (options) => dateOptionViolations(bounds(options, parseDate)),
+/** The parts of a time a case's fields state, in the order a write of parts takes them. */
+function timeParts(
+  fields: Readonly<Record<string, Json>>,
+): [number, number, number, number, number, boolean] {
+  return [
+    integer(fields, 'hour'),
+    integer(fields, 'minute'),
+    integer(fields, 'second'),
+    integer(fields, 'nanosecond'),
+    integer(fields, 'offset_minutes'),
+    fields.unknown_offset === true,
+  ];
+}
+
+/** The fields a time's value function is given, as a case states them. */
+function timeOfParts(
+  hour: number,
+  minute: number,
+  second: number,
+  nanosecond: number,
+  offsetMinutes: number,
+  unknownOffset: boolean,
+): Record<string, Json> {
+  return {
+    hour,
+    minute,
+    second,
+    nanosecond,
+    offset_minutes: offsetMinutes,
+    unknown_offset: unknownOffset,
+  };
+}
+
+/** The instant of the date-time a case's fields state, as `readInstant` answers it. */
+function instantOf(fields: Readonly<Record<string, Json>>): Json {
+  return String(dateTimeInstant({ ...dateOf(fields), ...timeOf(fields) }).epochNanoseconds);
+}
+
+type DateFormatOf = ReturnType<typeof dateFormat>;
+type TimeFormatOf = ReturnType<typeof timeFormat>;
+type DateTimeFormatOf = ReturnType<typeof dateTimeFormat>;
+type DurationFormatOf = ReturnType<typeof durationFormat>;
+type PeriodFormatOf = ReturnType<typeof periodFormat>;
+
+const DATE: Kit<PlainDate, DateFormatOf> = {
+  name: 'date',
+  standard: STANDARD_DATE_FORMAT,
+  make: (options) => dateFormat(bounds(options, STANDARD_DATE_FORMAT.read)),
+  optionViolations: (options) => dateOptionViolations(bounds(options, STANDARD_DATE_FORMAT.read)),
+  others: (format) => [
+    {
+      name: 'readValue',
+      read: (given, from, to) =>
+        format.readValue(given, (year, month, day) => ({ year, month, day }), from, to),
+      tryRead: (given, from, to) =>
+        format.tryReadValue(given, (year, month, day) => ({ year, month, day }), from, to),
+      expected: (accepted) => accepted,
+    },
+  ],
   fields: dateFields,
   value: dateOf,
+  writeParts: (format, fields) =>
+    format.writeParts(integer(fields, 'year'), integer(fields, 'month'), integer(fields, 'day')),
+  isWritableParts: (format, fields) =>
+    format.isWritableParts(
+      integer(fields, 'year'),
+      integer(fields, 'month'),
+      integer(fields, 'day'),
+    ),
   syntax: dateTimeSyntax,
   constraint: (thrown) =>
     thrown instanceof DateConstraintError ? optionName(thrown.constraint) : undefined,
   writerReason: dateTimeWriterReason,
 };
 
-function timeOptions(options: Readonly<Record<string, Json>>): TimeOptions {
-  return { ...bounds(options, parseTime), ...fractionDigits(options), ...zReading(options) };
-}
-
-function dateTimeOptions(options: Readonly<Record<string, Json>>): DateTimeOptions {
-  return { ...bounds(options, parseDateTime), ...fractionDigits(options), ...zReading(options) };
-}
-
-const TIME: Kit<OffsetTime> = {
-  name: 'Time',
-  refusalName: 'timeRefusal',
-  parse: parseTime,
-  tryParse: tryParseTime,
-  isValid: isValidTime,
-  refusal: timeRefusal,
-  text: (time, options) => timeText(time, zReading(options)),
-  parser: (options) => timeParser(timeOptions(options)),
-  optionViolations: (options) => timeOptionViolations(timeOptions(options)),
+const TIME: Kit<OffsetTime, TimeFormatOf> = {
+  name: 'time',
+  standard: STANDARD_TIME_FORMAT,
+  make: (options) =>
+    timeFormat({
+      ...bounds(options, STANDARD_TIME_FORMAT.read),
+      ...fractionDigits(options),
+      ...zReading(options),
+    }),
+  optionViolations: (options) =>
+    timeOptionViolations({
+      ...bounds(options, STANDARD_TIME_FORMAT.read),
+      ...fractionDigits(options),
+      ...zReading(options),
+    }),
+  others: (format) => [
+    {
+      name: 'readValue',
+      read: (given, from, to) => format.readValue(given, timeOfParts, from, to),
+      tryRead: (given, from, to) => format.tryReadValue(given, timeOfParts, from, to),
+      expected: (accepted) => accepted,
+    },
+  ],
   fields: timeFields,
   value: timeOf,
+  writeParts: (format, fields) => format.writeParts(...timeParts(fields)),
+  isWritableParts: (format, fields) => format.isWritableParts(...timeParts(fields)),
   syntax: dateTimeSyntax,
   constraint: (thrown) =>
     thrown instanceof TimeConstraintError ? optionName(thrown.constraint) : undefined,
   writerReason: dateTimeWriterReason,
 };
 
-const DATE_TIME: Kit<OffsetDateTime> = {
-  name: 'DateTime',
-  refusalName: 'dateTimeRefusal',
-  parse: parseDateTime,
-  tryParse: tryParseDateTime,
-  isValid: isValidDateTime,
-  refusal: dateTimeRefusal,
-  text: (dateTime, options) => dateTimeText(dateTime, zReading(options)),
-  parser: (options) => dateTimeParser(dateTimeOptions(options)),
-  optionViolations: (options) => dateTimeOptionViolations(dateTimeOptions(options)),
+const DATE_TIME: Kit<OffsetDateTime, DateTimeFormatOf> = {
+  name: 'date-time',
+  standard: STANDARD_DATE_TIME_FORMAT,
+  make: (options) =>
+    dateTimeFormat({
+      ...bounds(options, STANDARD_DATE_TIME_FORMAT.read),
+      ...fractionDigits(options),
+      ...zReading(options),
+    }),
+  optionViolations: (options) =>
+    dateTimeOptionViolations({
+      ...bounds(options, STANDARD_DATE_TIME_FORMAT.read),
+      ...fractionDigits(options),
+      ...zReading(options),
+    }),
+  others: (format) => [
+    {
+      name: 'readValue',
+      read: (given, from, to) =>
+        format.readValue(
+          given,
+          (year, month, day, ...time) => ({ year, month, day, ...timeOfParts(...time) }),
+          from,
+          to,
+        ),
+      tryRead: (given, from, to) =>
+        format.tryReadValue(
+          given,
+          (year, month, day, ...time) => ({ year, month, day, ...timeOfParts(...time) }),
+          from,
+          to,
+        ),
+      expected: (accepted) => accepted,
+    },
+    {
+      name: 'readInstant',
+      read: (given, from, to) => String(format.readInstant(given, from, to).epochNanoseconds),
+      tryRead: (given, from, to) => {
+        const instant = format.tryReadInstant(given, from, to);
+        return instant === undefined ? undefined : String(instant.epochNanoseconds);
+      },
+      expected: instantOf,
+    },
+  ],
   fields: (dateTime) => ({ ...dateFields(dateTime), ...timeFields(dateTime) }),
   value: (fields) => ({ ...dateOf(fields), ...timeOf(fields) }),
+  writeParts: (format, fields) =>
+    format.writeParts(
+      integer(fields, 'year'),
+      integer(fields, 'month'),
+      integer(fields, 'day'),
+      ...timeParts(fields),
+    ),
+  isWritableParts: (format, fields) =>
+    format.isWritableParts(
+      integer(fields, 'year'),
+      integer(fields, 'month'),
+      integer(fields, 'day'),
+      ...timeParts(fields),
+    ),
   syntax: dateTimeSyntax,
   constraint: (thrown) =>
     thrown instanceof DateTimeConstraintError ? optionName(thrown.constraint) : undefined,
   writerReason: dateTimeWriterReason,
 };
 
-const DURATION: Kit<Duration> = {
-  name: 'Duration',
-  refusalName: 'durationRefusal',
-  parse: parseDuration,
-  tryParse: tryParseDuration,
-  isValid: isValidDuration,
-  refusal: durationRefusal,
-  text: durationText,
-  parser: (options) =>
-    durationParser({
-      ...lengths(options),
-      ...bounds(options, parseDuration),
-      ...fractionDigits(options),
-      ...multipleOf(options, parseDuration),
-    }),
-  optionViolations: (options) =>
-    durationOptionViolations({
-      ...lengths(options),
-      ...bounds(options, parseDuration),
-      ...fractionDigits(options),
-      ...multipleOf(options, parseDuration),
-    }),
+function durationOptions(options: Readonly<Record<string, Json>>) {
+  return {
+    ...lengths(options),
+    ...bounds(options, STANDARD_DURATION_FORMAT.read),
+    ...fractionDigits(options),
+    ...multipleOf(options, STANDARD_DURATION_FORMAT.read),
+  };
+}
+
+const DURATION: Kit<Duration, DurationFormatOf> = {
+  name: 'duration',
+  standard: STANDARD_DURATION_FORMAT,
+  make: (options) => durationFormat(durationOptions(options)),
+  optionViolations: (options) => durationOptionViolations(durationOptions(options)),
+  others: (format) => [
+    {
+      name: 'readValue',
+      read: (given, from, to) =>
+        format.readValue(given, (nanoseconds) => ({ nanoseconds: String(nanoseconds) }), from, to),
+      tryRead: (given, from, to) =>
+        format.tryReadValue(
+          given,
+          (nanoseconds) => ({ nanoseconds: String(nanoseconds) }),
+          from,
+          to,
+        ),
+      expected: (accepted) => accepted,
+    },
+    {
+      name: 'readNanoseconds',
+      read: (given, from, to) => String(format.readNanoseconds(given, from, to)),
+      tryRead: (given, from, to) => {
+        const nanoseconds = format.tryReadNanoseconds(given, from, to);
+        return nanoseconds === undefined ? undefined : String(nanoseconds);
+      },
+      expected: (accepted) => String(big(accepted, 'nanoseconds')),
+    },
+  ],
   // One signed count of nanoseconds, a string in a case since it may pass 2^53 - 1.
   fields: (duration) => ({ nanoseconds: duration.nanoseconds.toString() }),
   value: (fields) => ({ nanoseconds: big(fields, 'nanoseconds') }),
+  writeParts: (format, fields) => format.writeParts(big(fields, 'nanoseconds')),
+  isWritableParts: (format, fields) => format.isWritableParts(big(fields, 'nanoseconds')),
   syntax: spanSyntax,
   constraint: (thrown) =>
     thrown instanceof DurationConstraintError ? optionName(thrown.constraint) : undefined,
   writerReason: spanWriterReason,
 };
 
-const PERIOD: Kit<Period> = {
-  name: 'Period',
-  refusalName: 'periodRefusal',
-  parse: parsePeriod,
-  tryParse: tryParsePeriod,
-  isValid: isValidPeriod,
-  refusal: periodRefusal,
-  text: periodText,
-  parser: (options) =>
-    periodParser({
-      ...lengths(options),
-      ...bounds(options, parsePeriod),
-      ...multipleOf(options, parsePeriod),
-    }),
-  optionViolations: (options) =>
-    periodOptionViolations({
-      ...lengths(options),
-      ...bounds(options, parsePeriod),
-      ...multipleOf(options, parsePeriod),
-    }),
+function periodOptions(options: Readonly<Record<string, Json>>) {
+  return {
+    ...lengths(options),
+    ...bounds(options, STANDARD_PERIOD_FORMAT.read),
+    ...multipleOf(options, STANDARD_PERIOD_FORMAT.read),
+  };
+}
+
+const PERIOD: Kit<Period, PeriodFormatOf> = {
+  name: 'period',
+  standard: STANDARD_PERIOD_FORMAT,
+  make: (options) => periodFormat(periodOptions(options)),
+  optionViolations: (options) => periodOptionViolations(periodOptions(options)),
+  others: (format) => [
+    {
+      name: 'readValue',
+      read: (given, from, to) => format.readValue(given, (months) => ({ months }), from, to),
+      tryRead: (given, from, to) => format.tryReadValue(given, (months) => ({ months }), from, to),
+      expected: (accepted) => accepted,
+    },
+    {
+      name: 'readMonths',
+      read: (given, from, to) => format.readMonths(given, from, to),
+      tryRead: (given, from, to) => format.tryReadMonths(given, from, to),
+      expected: (accepted) => integer(accepted, 'months'),
+    },
+  ],
   fields: (period) => ({ months: period.months }),
   value: (fields) => ({ months: Number(big(fields, 'months')) }),
+  writeParts: (format, fields) => format.writeParts(Number(big(fields, 'months'))),
+  isWritableParts: (format, fields) => format.isWritableParts(Number(big(fields, 'months'))),
   syntax: spanSyntax,
   constraint: (thrown) =>
     thrown instanceof PeriodConstraintError ? optionName(thrown.constraint) : undefined,
   writerReason: spanWriterReason,
 };
 
-/**
- * An index the library states, which is within what it read or at its end: one outside is the
- * library's fault and is thrown as one, never taken for a refusal that names no position.
- */
-function within(index: number, length: number): number {
-  if (!Number.isInteger(index) || index < 0 || index > length) {
-    throw new RangeError(`the library's index ${String(index)} is outside 0 to ${String(length)}`);
-  }
-  return index;
-}
+/** Characters about a text such as would continue a form: a range is read from among them. */
+const BEFORE = '1';
+const AFTER = '0';
 
-/** `octets` as a view of a larger array, with a digit before it and after it. */
+/** `octets` as a view of a larger array, the octets about it such as would continue a form. */
 function viewOf(octets: Uint8Array): Uint8Array {
   const buffer = Uint8Array.from([0x31, ...octets, 0x30]);
   return buffer.subarray(1, 1 + octets.length);
+}
+
+/** `octets` inside a larger array, of which `1` to `1 + octets.length` is them. */
+function among(octets: Uint8Array): Uint8Array {
+  return Uint8Array.from([0x31, ...octets, 0x30]);
 }
 
 /**
@@ -584,122 +710,358 @@ function codePointOfOctet(text: string, index: number): number {
   return at;
 }
 
+/** One way a text is given to a read, and how an index into what is given is the case's. */
+interface Given {
+  readonly kind: string;
+  readonly text: string | Uint8Array;
+  readonly from?: number;
+  readonly to?: number;
+  /**
+   * The library's index as the case states it.
+   *
+   * @throws RangeError if it is outside the range read or at no character, the library's fault
+   */
+  readonly index: (index: number) => number;
+  /** The text as given, as `readString` answers it. */
+  readonly asGiven: string;
+  /** Whether the text begins with `-`. */
+  readonly negative: boolean;
+}
+
+/**
+ * An index the library states, which is within what it read or at its end: one outside is the
+ * library's fault and is thrown as one, never taken for a refusal that names no position.
+ */
+function within(index: number, from: number, length: number): number {
+  if (!Number.isInteger(index) || index < from || index > from + length) {
+    throw new RangeError(
+      `the library's index ${String(index)} is outside ${String(from)} to ${String(from + length)}`,
+    );
+  }
+  return index - from;
+}
+
+/** The texts a case reads, as each read is given one. */
+function givens(c: HubCase): readonly Given[] {
+  const out: Given[] = [];
+  const input = c.input;
+  if (input !== undefined) {
+    const negative = input.startsWith('-');
+    const ofString = (offset: number) => (at: number) =>
+      codePointIndex(input, within(at, offset, input.length));
+    out.push(
+      { kind: 'string', text: input, index: ofString(0), asGiven: input, negative },
+      {
+        kind: 'a range of a string',
+        text: `${BEFORE}${input}${AFTER}`,
+        from: BEFORE.length,
+        to: BEFORE.length + input.length,
+        index: ofString(BEFORE.length),
+        asGiven: input,
+        negative,
+      },
+    );
+    // A text is read as its UTF-8 octets too, the index then counting octets. A lone surrogate
+    // has no UTF-8, so such a text is asked as a string alone.
+    if (!hasLoneSurrogate(input)) {
+      const octets = new TextEncoder().encode(input);
+      const ofOctets = (offset: number) => (at: number) =>
+        codePointOfOctet(input, within(at, offset, octets.length));
+      out.push(
+        { kind: 'UTF-8', text: octets, index: ofOctets(0), asGiven: input, negative },
+        {
+          kind: 'a view of UTF-8',
+          text: viewOf(octets),
+          index: ofOctets(0),
+          asGiven: input,
+          negative,
+        },
+        {
+          kind: 'a range of UTF-8',
+          text: among(octets),
+          from: 1,
+          to: 1 + octets.length,
+          index: ofOctets(1),
+          asGiven: input,
+          negative,
+        },
+      );
+    }
+  } else if (c.octets !== undefined) {
+    // Octets that are no UTF-8: the index a case states counts them, as the library's does.
+    const octets = c.octets;
+    const asGiven = String.fromCharCode(...octets);
+    const negative = octets[0] === 0x2d;
+    const ofOctets = (offset: number) => (at: number) => within(at, offset, octets.length);
+    out.push(
+      { kind: 'octets', text: octets, index: ofOctets(0), asGiven, negative },
+      { kind: 'a view of octets', text: viewOf(octets), index: ofOctets(0), asGiven, negative },
+      {
+        kind: 'a range of octets',
+        text: among(octets),
+        from: 1,
+        to: 1 + octets.length,
+        index: ofOctets(1),
+        asGiven,
+        negative,
+      },
+    );
+  }
+  return out;
+}
+
 function isFields(value: Json): value is Readonly<Record<string, Json>> {
   return typeof value === 'object' && !Array.isArray(value);
 }
 
-function judgeWith<V>(c: HubCase, kit: Kit<V>): string[] {
-  if (c.value !== undefined) {
-    const fields = c.value;
-    if (!isFields(fields)) return ['the value is no object of fields'];
-    return judgeWrite(
-      c,
-      () => kit.text(kit.value(fields), c.options ?? {}),
-      (thrown) => kit.writerReason(thrown) !== undefined,
-    );
-  }
+/**
+ * The format a value is written by: the one the case's options make, but for the lengths. A bound
+ * on a text's length judges a spelling, and a value has one, which may be longer or shorter than
+ * the text it was read from: `P1D` is read within a `max_length` of 3 and written `PT24H`. It is
+ * the write rule's one exception, and so the lengths are taken away from a write of a value read.
+ */
+function writerOf<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): F {
+  const kept = Object.entries(c.options ?? {}).filter(([option]) => !LENGTHS.includes(option));
+  return kit.make(Object.fromEntries(kept));
+}
 
-  const options = c.options ?? {};
+/** The formats a case's text is asked of: the one its options make, and the standard's too. */
+function formatsOf<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): readonly [string, F][] {
+  const made: [string, F] = [`${kit.name}Format`, kit.make(c.options ?? {})];
+  return c.options === undefined ? [made, [`STANDARD(${kit.name})`, kit.standard]] : [made];
+}
+
+/** The entry points of each format over one text, held to `c`, each of one kind of answer. */
+function questions<V, F extends AnyFormat<V>>(
+  c: HubCase,
+  kit: Kit<V, F>,
+  given: Given,
+): readonly Question<unknown>[] {
+  const { text: read, from, to, kind } = given;
+  const formats = formatsOf(c, kit);
+  const each = <T>(entry: string, ask: (format: F) => T): Record<string, T> =>
+    Object.fromEntries(formats.map(([of, format]) => [`${of}.${entry}(${kind})`, ask(format)]));
+  const syntax = (thrown: unknown): SyntaxRefusal | undefined => {
+    const refused = kit.syntax(thrown);
+    return refused === undefined
+      ? undefined
+      : asStated(c.format, refused, given.index, given.negative);
+  };
+  const constraint = kit.constraint;
+  const [first] = formats;
+  const writer = writerOf(c, kit);
+  const value: Question<V> = {
+    raising: each('read', (format) => () => format.read(read, from, to)),
+    optional: each('tryRead', (format) => () => format.tryRead(read, from, to)),
+    boolean: each('isValid', (format) => () => format.isValid(read, from, to)),
+    syntax,
+    constraint,
+    differs: (answer, accepted) => jsonDiffers(kit.fields(answer), accepted),
+    write: (answer) => writer.write(answer),
+  };
+  const asGiven: Question<string> = {
+    raising: each('readString', (format) => () => format.readString(read, from, to)),
+    optional: each('tryReadString', (format) => () => format.tryReadString(read, from, to)),
+    syntax,
+    constraint,
+    differs: (answer) =>
+      answer === given.asGiven
+        ? undefined
+        : `the text ${JSON.stringify(answer)}, expected ${JSON.stringify(given.asGiven)}`,
+  };
+  const others = (first === undefined ? [] : kit.others(first[1])).map(
+    ({ name }, at): Question<Json> => {
+      const reads = formats.map(([of, format]) => [of, kit.others(format)[at]] as const);
+      return {
+        raising: Object.fromEntries(
+          reads.map(([of, other]) => [`${of}.${name}(${kind})`, () => other?.read(read, from, to)]),
+        ) as Record<string, () => Json>,
+        optional: Object.fromEntries(
+          reads.map(([of, other]) => [
+            `${of}.tryR${name.slice(1)}(${kind})`,
+            () => other?.tryRead(read, from, to),
+          ]),
+        ),
+        syntax,
+        constraint,
+        differs: (answer, accepted) =>
+          isFields(accepted)
+            ? jsonDiffers(answer, reads[0]?.[1]?.expected(accepted) ?? 'no read')
+            : 'the case accepts no object of fields',
+      };
+    },
+  );
+  return [value, asGiven, ...others] as readonly Question<unknown>[];
+}
+
+/** The case as asked of a question with no writer: a value read is written by the first alone. */
+function unwritten(c: HubCase): HubCase {
+  const { written: _written, ...rest } = c;
+  return rest;
+}
+
+/**
+ * A text given to `writeString`: written as it is where every read accepts it, and refused where
+ * they refuse it, for the same reason at the same index or the same constraint.
+ */
+function judgeWriteString<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): string[] {
+  const input = c.input;
+  if (input === undefined) return [];
+  const out: string[] = [];
+  for (const [name, format] of formatsOf(c, kit)) {
+    const outcome = outcomeOf((): string => format.writeString(input));
+    const writable = format.isWritableString(input);
+    if (c.refused === undefined) {
+      if (!('value' in outcome) || outcome.value !== input) {
+        out.push(`${name}.writeString did not write the text: ${answerOf(outcome)}`);
+      }
+      if (!writable) out.push(`${name}.isWritableString answered false of a text accepted`);
+      continue;
+    }
+    if (writable) out.push(`${name}.isWritableString answered true of a text refused`);
+    if (!('thrown' in outcome)) {
+      out.push(`${name}.writeString wrote a text refused`);
+    } else if (c.refused.reason !== undefined) {
+      const refused = kit.syntax(outcome.thrown);
+      const stated =
+        refused === undefined
+          ? undefined
+          : asStated(
+              c.format,
+              refused,
+              (at) => codePointIndex(input, within(at, 0, input.length)),
+              input.startsWith('-'),
+            );
+      if (stated?.reason !== c.refused.reason || stated.index !== c.refused.index) {
+        out.push(
+          `${name}.writeString threw ${describeThrown(outcome.thrown)}, expected ` +
+            `${c.refused.reason} at ${String(c.refused.index)}`,
+        );
+      }
+    } else if (kit.constraint(outcome.thrown) !== c.refused.constraint) {
+      out.push(
+        `${name}.writeString threw ${describeThrown(outcome.thrown)}, expected the constraint ` +
+          String(c.refused.constraint),
+      );
+    }
+  }
+  return out;
+}
+
+function answerOf(outcome: { readonly value: unknown } | { readonly thrown: unknown }): string {
+  return 'value' in outcome ? JSON.stringify(outcome.value) : describeThrown(outcome.thrown);
+}
+
+/**
+ * A value the case states: written, by a write of the value and of its parts, or refused by both
+ * for what the form cannot spell, the library's writer's refusal.
+ */
+function judgeValue<V, F extends AnyFormat<V>>(
+  c: HubCase,
+  kit: Kit<V, F>,
+  fields: Readonly<Record<string, Json>>,
+): string[] {
+  const format = kit.make(c.options ?? {});
+  const isRefusal = (thrown: unknown) => kit.writerReason(thrown) !== undefined;
+  const out = [
+    ...judgeWrite(c, () => format.write(kit.value(fields)), isRefusal).map((s) => `write: ${s}`),
+    ...judgeWrite(c, () => kit.writeParts(format, fields), isRefusal).map(
+      (s) => `writeParts: ${s}`,
+    ),
+  ];
+  const writable = c.refused === undefined;
+  if (format.isWritable(kit.value(fields)) !== writable) {
+    out.push(`isWritable answered ${String(!writable)}`);
+  }
+  if (kit.isWritableParts(format, fields) !== writable) {
+    out.push(`isWritableParts answered ${String(!writable)}`);
+  }
+  return out;
+}
+
+/**
+ * What a text accepted asks of the writes too: the value read and its parts are written as the
+ * case writes them, and the format reads that text back to the value.
+ */
+function judgeWritten<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): string[] {
+  const input = c.input;
+  if (input === undefined || c.refused !== undefined || c.written === undefined) return [];
+  const read = outcomeOf(() => kit.make(c.options ?? {}).read(input));
+  if (!('value' in read)) return [];
+  const fields = kit.fields(read.value);
+  if (!isFields(fields)) return ['the value read has no fields'];
+  const format = writerOf(c, kit);
+  const out = judgeWrite(c, () => kit.writeParts(format, fields)).map((s) => `writeParts: ${s}`);
+  if (!format.isWritable(read.value) || !kit.isWritableParts(format, fields)) {
+    out.push('isWritable or isWritableParts answered false of a value read');
+  }
+  const back = outcomeOf(() => format.read(c.written ?? ''));
+  if (!('value' in back) || jsonDiffers(kit.fields(back.value), fields) !== undefined) {
+    out.push(`the text written was read back as ${answerOf(back)}`);
+  }
+  return out;
+}
+
+/**
+ * The option a value breaks is asked of a write of the value too, where the case's text names one
+ * and the format of its options without that constraint reads it. A length is the text's: a
+ * write judges the length of the text it spells, which may be another's.
+ */
+function judgeConstraint<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): string[] {
+  const input = c.input;
+  const constraint = c.refused?.constraint;
+  if (input === undefined || constraint === undefined || LENGTHS.includes(constraint)) return [];
+  const format = writerOf(c, kit);
+  const read = outcomeOf(() => kit.standard.read(input));
+  if (!('value' in read)) return [];
+  const out: string[] = [];
+  const written = outcomeOf(() => format.write(read.value));
+  const stated = 'thrown' in written ? kit.constraint(written.thrown) : undefined;
+  if (stated !== constraint) {
+    out.push(`write of the value read threw ${answerOf(written)}, expected ${constraint}`);
+  }
+  if (format.isWritable(read.value)) out.push('isWritable answered true of a value refused');
+  return out;
+}
+
+function judgeWith<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): string[] {
   if (c.refused?.options === true) {
     const out: string[] = [];
-    const violations = outcomeOf(() => kit.optionViolations(options));
+    const violations = outcomeOf(() => kit.optionViolations(c.options ?? {}));
     if ('thrown' in violations) {
       out.push(`${kit.name}OptionViolations threw ${describeThrown(violations.thrown)}`);
     } else if (violations.value.length === 0) {
       out.push(`${kit.name}OptionViolations found none, expected a refusal of the options`);
     }
-    const built = outcomeOf(() => kit.parser(options));
-    if ('value' in built) {
-      out.push(`${kit.name}Parser built a parser, expected a refusal of the options`);
-    } else if (!(built.thrown instanceof RangeError)) {
-      out.push(`${kit.name}Parser threw ${describeThrown(built.thrown)}, expected a RangeError`);
-    }
+    out.push(
+      ...judgeOptions(
+        c,
+        { [`${kit.name}Format`]: () => kit.make(c.options ?? {}) },
+        (thrown) => thrown instanceof RangeError,
+      ),
+    );
     return out;
   }
 
+  if (c.value !== undefined) {
+    const fields = c.value;
+    if (!isFields(fields)) return ['the value is no object of fields'];
+    return judgeValue(c, kit, fields);
+  }
+
+  if (c.input === undefined && c.octets === undefined) {
+    return ['the case holds neither a text, octets nor a value'];
+  }
   const out: string[] = [];
-  if (kit.optionViolations(options).length > 0) {
-    out.push(`${kit.name}OptionViolations found one, and the case builds a parser`);
+  if (kit.optionViolations(c.options ?? {}).length > 0) {
+    out.push(`${kit.name}OptionViolations found one, and the case makes a format`);
   }
-  const parser = kit.parser(options);
-  // A case with no option is asked of the library's own reads too: they are the parser with no
-  // option set.
-  const plain = c.options === undefined;
-  const reads = <T>(
-    suffix: string,
-    own: (text: string | Uint8Array) => T,
-    ofParser: (text: string | Uint8Array) => T,
-    what: string,
-    given: string | Uint8Array,
-  ): Record<string, () => T> => ({
-    ...(plain ? { [`${what}${kit.name}${suffix}`]: () => own(given) } : {}),
-    [`parser.${what}${suffix}`]: () => ofParser(given),
-  });
-  const question = (
-    given: string | Uint8Array,
-    suffix: string,
-    index: (at: number) => number | undefined,
-    length: number,
-  ) =>
-    judgeRead<V, Answered>(c, {
-      raising: reads(suffix, kit.parse, parser.parse, 'parse', given),
-      optional: reads(suffix, kit.tryParse, parser.tryParse, 'tryParse', given),
-      boolean: reads(suffix, kit.isValid, parser.isValid, 'isValid', given),
-      syntax: (thrown) => {
-        const refusal = kit.syntax(thrown);
-        return refusal === undefined
-          ? undefined
-          : asStated(c.format, refusal, (at) => index(within(at, length)), isNegative(given));
-      },
-      constraint: kit.constraint,
-      differs: (value, accepted) => jsonDiffers(kit.fields(value), accepted),
-      write: (value) => kit.text(value, options),
-      refusal: {
-        ...(plain ? { [`${kit.refusalName}${suffix}`]: () => kit.refusal(given) } : {}),
-        [`parser.refusal${suffix}`]: () => parser.refusal(given),
-      },
-      refused: (answer) =>
-        'constraint' in answer
-          ? { constraint: optionName(answer.constraint) }
-          : asStated(c.format, answer, (at) => index(within(at, length)), isNegative(given)),
-    });
-
-  if (c.octets !== undefined) {
-    // Octets that are no UTF-8: the index a case states counts them, as the library's does.
-    const { length } = c.octets;
-    out.push(
-      ...question(c.octets, '(octets)', (at) => at, length),
-      ...question(viewOf(c.octets), '(a view of octets)', (at) => at, length),
-    );
-    return out;
+  for (const given of givens(c)) {
+    const [value, ...others] = questions(c, kit, given);
+    if (value !== undefined) out.push(...judgeRead(c, value));
+    for (const question of others) out.push(...judgeRead(unwritten(c), question));
   }
-  const input = c.input;
-  if (input === undefined) return ['the case holds neither a text, octets nor a value'];
-  out.push(...question(input, '', (at) => codePointIndex(input, at), input.length));
-  // A text is read as its UTF-8 octets too, the index then counting octets. A lone surrogate
-  // has no UTF-8, so such a text is asked as a string alone.
-  if (!hasLoneSurrogate(input)) {
-    const octets = new TextEncoder().encode(input);
-    const index = (at: number): number => codePointOfOctet(input, at);
-    out.push(
-      ...question(octets, '(octets)', index, octets.length),
-      ...question(viewOf(octets), '(a view of octets)', index, octets.length),
-    );
-  }
-
-  // The option a value breaks is asked of the value too, where the case's text names one. A length
-  // is the text's, and no value is judged by it.
-  if (LENGTHS.includes(c.refused?.constraint ?? '')) return out;
-  const read = outcomeOf(() => kit.parse(input));
-  if ('value' in read) {
-    const broken = outcomeOf(() => parser.violation(read.value));
-    const expected = c.refused?.constraint;
-    if ('thrown' in broken) {
-      out.push(`parser.violation threw ${describeThrown(broken.thrown)}`);
-    } else if ((broken.value === undefined ? undefined : optionName(broken.value)) !== expected) {
-      out.push(`parser.violation answered ${String(broken.value)}, expected ${String(expected)}`);
-    }
-  }
+  out.push(...judgeWriteString(c, kit), ...judgeWritten(c, kit), ...judgeConstraint(c, kit));
   return out;
 }
 

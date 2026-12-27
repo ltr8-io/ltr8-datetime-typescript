@@ -1,9 +1,9 @@
-/** What every configured parser judges of its options and its values, stated once. */
+/** What every format judges of its options and its values, stated once. */
 
 import { isZReading, zReadingFault } from './values.js';
 
 /**
- * What is wrong with options that make no parser:
+ * What is wrong with options that make no format:
  *
  * - `OUT_OF_RANGE`: the option's value is not one it can have: a bound that is not a value of
  *   the format, `fractionDigits` that is not an integer from 0 to 9, `multipleOf` that is not
@@ -21,7 +21,7 @@ import { isZReading, zReadingFault } from './values.js';
 export type OptionRule = 'OUT_OF_RANGE' | 'CONFLICT';
 
 /**
- * One reason options make no parser, as frozen plain data. An option is named as the options
+ * One reason options make no format, as frozen plain data. An option is named as the options
  * object spells it: `min`, `exclusiveMax`, `fractionDigits`, `multipleOf`, `maxLength`.
  */
 export interface OptionViolation<Option extends string> {
@@ -62,56 +62,6 @@ export interface Kind<T> {
 }
 
 const NANO_DIGITS = 9;
-
-/** The octets a call of `String.fromCharCode` is given at most. */
-const CHUNK = 4096;
-
-/**
- * The text a scanner reads: a string as it is, and octets as the characters of their values, one
- * a UTF-16 unit, so that an index into the one is the index into the other. Every character of
- * every form is ASCII, where an octet of UTF-8 is its character; an octet past ASCII is a
- * character past it, which no form holds, and is refused where it stands as any other is.
- */
-function textOf(text: string | Uint8Array): string {
-  if (typeof text === 'string') {
-    return text;
-  }
-  let out = '';
-  for (let at = 0; at < text.length; at += CHUNK) {
-    out += String.fromCharCode(...text.subarray(at, at + CHUNK));
-  }
-  return out;
-}
-
-/**
- * Whether a value given as a text is one: a caller outside the type checker may give anything. An
- * object that only inherits from `Uint8Array` is an instance of it and no view, and throws where its
- * length is asked.
- */
-export function isText(text: unknown): text is string | Uint8Array {
-  return typeof text === 'string' || (ArrayBuffer.isView(text) && text instanceof Uint8Array);
-}
-
-/** @throws TypeError if `text` is neither a string nor a `Uint8Array` */
-export function requireIsText(text: string | Uint8Array): void {
-  if (!isText(text)) {
-    throw new TypeError('text must be a string or a Uint8Array');
-  }
-}
-
-/** @throws TypeError if `text` is neither a string nor a `Uint8Array` */
-export function requireText(text: string | Uint8Array): string {
-  requireIsText(text);
-  return textOf(text);
-}
-
-/** What `scan` reads of `text` without explaining, or undefined for what is no text. */
-export function scanned<T>(
-  text: string | Uint8Array,
-  scan: (text: string, explain: false) => T | undefined,
-): T | undefined {
-  return isText(text) ? scan(textOf(text), false) : undefined;
-}
 
 /** @throws TypeError if `options` is not an object */
 export function requireOptions(options: unknown): void {
@@ -268,7 +218,7 @@ export function brokenBound<T>(
     : undefined;
 }
 
-/** The bounds set, each a frozen copy, so that what the caller holds is no part of the parser. */
+/** The bounds set, each a frozen copy, so that what the caller holds is no part of the format. */
 export function resolvedBounds<T>(bounds: Bounds<T>, kind: Kind<T>): Bounds<T> {
   const { min, exclusiveMin, max, exclusiveMax } = bounds;
   return {
@@ -294,7 +244,7 @@ export function boundOf<T>(bounds: Bounds<T>, bound: Bound): T | undefined {
 }
 
 /**
- * The message of a constraint error: the option broken and its value, the parser's own, and
+ * The message of a constraint error: the option broken and its value, the format's own, and
  * nothing of the value refused, which is named only by what it is, `subject`.
  */
 export function refusal(subject: string, constraint: string, figure: string): string {
@@ -315,7 +265,7 @@ export function refusal(subject: string, constraint: string, figure: string): st
 }
 
 /**
- * Refuses options no parser can be built with.
+ * Refuses options no format can be made with.
  *
  * @throws RangeError at the first of `violations`, in its words
  */

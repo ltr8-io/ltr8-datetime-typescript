@@ -25,52 +25,49 @@ npm install @ltr8/datetime
 ```ts
 import {
   compareDateTimes,
-  dateParser,
-  dateRefusal,
+  dateFormat,
   dateTimeInstant,
-  dateTimeText,
-  durationText,
-  isValidTime,
-  parseDate,
-  parseDateTime,
-  parseDuration,
-  parsePeriod,
-  parseTime,
-  timeParser,
-  timeText,
-  tryParseDate,
+  STANDARD_DATE_FORMAT,
+  STANDARD_DATE_TIME_FORMAT,
+  STANDARD_DURATION_FORMAT,
+  STANDARD_PERIOD_FORMAT,
+  STANDARD_TIME_FORMAT,
+  timeFormat,
 } from '@ltr8/datetime';
 
-parseDate('2026-01-31'); // { year: 2026, month: 1, day: 31 }
-tryParseDate('2026-1-31'); // undefined
-dateRefusal('2026-02-30'); // { reason: 'DAY', index: 8, detail: 'has a day at index 8 that is 00 or past the last of its month' }
-isValidTime('10:15:30'); // false: a time has an offset
+const DATE = STANDARD_DATE_FORMAT;
+DATE.read('2026-01-31'); // { year: 2026, month: 1, day: 31 }
+DATE.tryRead('2026-1-31'); // undefined
+DATE.read('2026-02-30'); // throws DateTimeSyntaxError: reason 'DAY', index 8
+STANDARD_TIME_FORMAT.isValid('10:15:30'); // false: a time has an offset
 
-const at = parseDateTime('2026-01-31t10:15:30.500+05:30');
-dateTimeText(at); // '2026-01-31T10:15:30.5+05:30'
+const DATE_TIME = STANDARD_DATE_TIME_FORMAT;
+const at = DATE_TIME.read('2026-01-31t10:15:30.500+05:30');
+DATE_TIME.write(at); // '2026-01-31T10:15:30.5+05:30'
 dateTimeInstant(at).epochMilliseconds; // 1769834730500
-compareDateTimes(at, parseDateTime('2026-01-31T04:45:30.5Z')); // 0: one instant
+compareDateTimes(at, DATE_TIME.read('2026-01-31T04:45:30.5Z')); // 0: one instant
+DATE_TIME.writeInstant(dateTimeInstant(at)); // '2026-01-31T04:45:30.5Z'
 
-parseDuration('PT1H30M'); // { nanoseconds: 5400000000000n }
-durationText(parseDuration('P1DT90M')); // 'PT25H30M'
-parsePeriod('P1Y6M'); // { months: 18 }
+STANDARD_DURATION_FORMAT.read('PT1H30M'); // { nanoseconds: 5400000000000n }
+STANDARD_DURATION_FORMAT.write(STANDARD_DURATION_FORMAT.read('P1DT90M')); // 'PT25H30M'
+STANDARD_PERIOD_FORMAT.read('P1Y6M'); // { months: 18 }
 ```
 
-Each of the five formats is read and written by functions of the same names: `parse`, `tryParse`
-and `isValid` before the format's name, and `Refusal`, `Text`, `Parser` and `OptionViolations`
-after it. A read takes a string, or the octets of one as a `Uint8Array`.
+Each of the five types is read and written by a format: `STANDARD_DATE_FORMAT` and its like are
+the formats of no option, and `dateFormat(options)` and its like make another. A read takes a
+string, or the octets of one as a `Uint8Array`.
 
-| Format      | Value            | What it holds                                                      |
-| ----------- | ---------------- | ------------------------------------------------------------------ |
-| a date      | `PlainDate`      | year, month, day                                                   |
-| a time      | `OffsetTime`     | hour to nanosecond, and the offset in minutes                      |
-| a date-time | `OffsetDateTime` | a date and a time                                                  |
-| a duration  | `Duration`       | a signed count of nanoseconds, a `bigint`: an exact length of time |
-| a period    | `Period`         | a signed count of months, which have no fixed length               |
+| Type        | Value            | What it holds                                                      | Its format                                    |
+| ----------- | ---------------- | ------------------------------------------------------------------ | --------------------------------------------- |
+| a date      | `PlainDate`      | year, month, day                                                   | `STANDARD_DATE_FORMAT`, `dateFormat`          |
+| a time      | `OffsetTime`     | hour to nanosecond, and the offset in minutes                      | `STANDARD_TIME_FORMAT`, `timeFormat`          |
+| a date-time | `OffsetDateTime` | a date and a time                                                  | `STANDARD_DATE_TIME_FORMAT`, `dateTimeFormat` |
+| a duration  | `Duration`       | a signed count of nanoseconds, a `bigint`: an exact length of time | `STANDARD_DURATION_FORMAT`, `durationFormat`  |
+| a period    | `Period`         | a signed count of months, which have no fixed length               | `STANDARD_PERIOD_FORMAT`, `periodFormat`      |
 
 A value is frozen plain data. A time keeps its offset as it is written. An offset of zero is the
 unknown local offset, `unknownOffset: true`, or a known 0, as the reading of `Z` says, an option
-of a time's and a date-time's parser and writer:
+of a time's and a date-time's format:
 
 | `zReading`             | `Z`, `z`           | `+00:00`  | `-00:00`           | The unknown offset written | A known 0 written |
 | ---------------------- | ------------------ | --------- | ------------------ | -------------------------- | ----------------- |
@@ -79,25 +76,110 @@ of a time's and a date-time's parser and writer:
 
 RFC 9557 section 2.2 revises RFC 3339 section 4.3 so that `Z` says the time is known in UTC and the
 local offset is not; `rfc3339` reads it as first written. The value does not keep the reading, so a
-caller writes under the one it read under:
+caller writes with the format it read with:
 
 ```ts
-parseTime('10:15:30Z'); // { …, offsetMinutes: 0, unknownOffset: true }
-timeText(parseTime('10:15:30+00:00')); // '10:15:30+00:00'
-const rfc3339 = timeParser({ zReading: 'rfc3339' });
-timeText(rfc3339.parse('10:15:30Z'), { zReading: 'rfc3339' }); // '10:15:30Z'
+STANDARD_TIME_FORMAT.read('10:15:30Z'); // { …, offsetMinutes: 0, unknownOffset: true }
+STANDARD_TIME_FORMAT.write(STANDARD_TIME_FORMAT.read('10:15:30+00:00')); // '10:15:30+00:00'
+const rfc3339 = timeFormat({ zReading: 'rfc3339' });
+rfc3339.write(rfc3339.read('10:15:30Z')); // '10:15:30Z'
 ```
 
 No reading refuses a text or moves an instant, an order or a bound. Nothing reads a clock or a time
 zone, and nothing adds a span to a date.
 
-A parser holds a value to bounds, to a number of fraction digits, or to a step:
+A format holds a value to bounds, to a number of fraction digits, or to a step, in what it reads
+and in what it writes:
 
 ```ts
-const from2026 = dateParser({ min: parseDate('2026-01-01') });
+const from2026 = dateFormat({ min: STANDARD_DATE_FORMAT.read('2026-01-01') });
 from2026.isValid('2026-01-31'); // true
-from2026.refusal('2025-12-31'); // { constraint: 'MIN' }
+from2026.read('2025-12-31'); // throws DateConstraintError: constraint 'MIN'
+from2026.isWritable(STANDARD_DATE_FORMAT.read('2025-12-31')); // false
 ```
+
+## The format
+
+A format reads one type and writes it, under one set of options. It is frozen and holds no state,
+and each of its functions may be taken from it and called apart: `const read = format.read` is the
+read bound to the format. `format.options` answers the options in force, frozen: a default
+included, a bound absent where none was given, and no refusal.
+
+| Option                                       | Of                              | What it holds                                                           | Where unset          |
+| -------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------- | -------------------- |
+| `min`, `exclusiveMin`, `max`, `exclusiveMax` | every format                    | a bound, a value of the type, read or made by the caller                | none                 |
+| `fractionDigits`                             | a time, a date-time, a duration | the most digits of a second's fraction, 0 to 9                          | none                 |
+| `multipleOf`                                 | a duration, a period            | a step, of which every value is a whole multiple                        | none                 |
+| `minLength`, `maxLength`                     | a duration, a period            | the bounds of the text's length (How long a text may be)                | 0, and 64            |
+| `zReading`                                   | a time, a date-time             | the reading of `Z`, `'rfc9557'` or `'rfc3339'`                          | `'rfc9557'`          |
+| `zeroOffset`                                 | a date-time                     | the offset of zero an instant is written with, `'unknown'` or `'known'` | `'unknown'`          |
+| `readRefusal`, `writeRefusal`                | every format                    | what a refused read or write throws (A caller's refusal)                | the library's errors |
+
+An option out of its range, or two that admit no value together, is refused where the format is
+made, with a `RangeError`, and an option of the wrong type with a `TypeError`; never at a read.
+`dateOptionViolations(options)` and its like answer every such fault, as `OptionViolation`s, without
+making a format; the first is what the factory throws.
+
+Each read reads `from` to `to` of the text it is given, the whole where they are not given. An
+index is into the text given, from its start and not from `from`: UTF-16 units of a string and
+octets of a `Uint8Array`. A range that is not one of the text is a `RangeError`.
+
+| Read                                                 | Answers                                               |
+| ---------------------------------------------------- | ----------------------------------------------------- |
+| `read(text, from?, to?)`                             | the value                                             |
+| `readValue(text, value, from?, to?)`                 | what the caller's function `value` makes of the parts |
+| `readString(text, from?, to?)`                       | the text as it was given, judged as `read` judges it  |
+| `readInstant(text, from?, to?)`, of a date-time      | its instant, an `EpochInstant`                        |
+| `readNanoseconds(text, from?, to?)`, of a duration   | its count of nanoseconds, a `bigint`                  |
+| `readMonths(text, from?, to?)`, of a period          | its count of months, a `number`                       |
+| `tryRead`, `tryReadValue`, `tryReadString` and so on | the same, or `undefined` where the read would refuse  |
+| `isValid(text, from?, to?)`                          | whether the read would answer                         |
+
+The reads of one format agree: each reads a text exactly where `read` does and refuses it for the
+same reason at the same index. A quiet read and `isValid` make no error, and answer `undefined` and
+`false` of a value that is no text.
+
+`readValue` hands `value` the parts, after the whole text is judged and never for a text refused:
+a date's `(year, month, day)`; a time's
+`(hour, minute, second, nanoOfSecond, offsetMinutes, unknownOffset)`; a date-time's the date's
+then the time's; a duration's `(nanoseconds)`, a `bigint`; and a period's `(months)`. A value
+function that answers `null` or `undefined` is the caller's fault, and throws a `TypeError`.
+
+```ts
+DATE_TIME.readValue('{"at":"2026-01-31T10:15:30Z"}', (y, m, d, h) => `${y}/${m}/${d} ${h}h`, 7, 27);
+// '2026/1/31 10h'
+```
+
+| Write                                                                    | Answers                                              |
+| ------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `write(value)`                                                           | the value's text                                     |
+| `writeParts(...parts)`                                                   | the text of the value of the parts `readValue` hands |
+| `writeString(text)`                                                      | `text` itself, where `readString` reads it           |
+| `writeInstant(instant)`, of a date-time                                  | the instant's text at UTC                            |
+| `isWritable`, `isWritableParts`, `isWritableString`, `isWritableInstant` | whether the write would answer                       |
+
+A write answers a `string`, which the caller appends where it will; a refused write throws and
+answers nothing. A UTF-8 text is the caller's, with `TextEncoder.encodeInto` where it writes into
+its own buffer.
+
+A write of parts judges them in one order. A part no value has, a month 13, a day 30 of February, an
+hour 24, a fraction past 999,999,999, an offset of a day or more, or a part of the wrong type, is
+the caller's fault and a `RangeError` or a `TypeError`, as it is of `write`. A value the form cannot
+spell, a year outside 0000 to 9999, a duration past 2^63 - 1 nanoseconds or a period past a signed
+32-bit count of months, is refused next, as a `DateTimeTextError` or a `SpanTextError`. Then the
+options judge the value, in the order a read judges a text. `isWritable` and its like answer
+`false` of a value refused, a part no value has included, and throw a `TypeError` of a part of the
+wrong type.
+
+`writeInstant` writes the instant's date-time at UTC, its offset of zero the unknown local offset
+or a known 0 as `zeroOffset` says, and spelled as `zReading` spells it: `Z` by default, and under
+`zeroOffset: 'known'` `+00:00`, or `Z` under `rfc3339`. An instant outside the years 0000 to 9999
+at UTC is refused for its year. `readInstant` reads a date-time at whatever offset it has.
+
+What a format writes, its read gives back as the same value, and what its read refuses it refuses
+to write, for the same reason, constraint and bound. A span's write is held to `minLength` and
+`maxLength` as a read is. That is the one place a value read may not be written: a bound judges the
+text's spelling, and `P1D`, read under a `maxLength` of 3, is written `PT24H`, which is longer.
 
 ### How long a text may be
 
@@ -111,15 +193,14 @@ number in it takes any count of leading zeros:
 
 The bounds are this library's and no standard's. A code point counts one however many UTF-16 units
 or octets it takes, and so does a lone surrogate, and each maximal subpart of a `Uint8Array` that is
-not UTF-8. Every value read has a text of 27 code points or fewer. A parser takes a longer text:
+not UTF-8. Every value has a text of 27 code points or fewer. A format takes a longer text:
 
 ```ts
-import { durationParser, durationRefusal } from '@ltr8/datetime';
+import { durationFormat, STANDARD_DURATION_FORMAT } from '@ltr8/datetime';
 
 const long = `PT${'0'.repeat(99)}5S`;
-durationRefusal(long); // { constraint: 'MAX_LENGTH', bound: 64 }
-const parser = durationParser({ maxLength: 256 });
-parser.parse(long); // { nanoseconds: 5000000000n }
+STANDARD_DURATION_FORMAT.read(long); // throws DurationConstraintError: 'MAX_LENGTH', bound 64
+durationFormat({ maxLength: 256 }).read(long); // { nanoseconds: 5000000000n }
 ```
 
 A text longer than the greatest bound is for a reader of one's own.
@@ -127,10 +208,30 @@ A text longer than the greatest bound is for a reader of one's own.
 A text past the bound is refused before any of it is read, so it may be a span or not. It is refused
 for the constraint `MAX_LENGTH`: a `DurationConstraintError` or a `PeriodConstraintError`, whose
 `bound` is the `maxLength` it was held to and whose message says
-`the text is longer than maxLength, 64 code points`. A refusal tells it from a malformed text:
-`'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as `MIN_LENGTH`, its
-`bound` the `minLength`. No other constraint has a `bound`. Only a text that is read is held to a
-bound, and never one that is written.
+`the text is longer than maxLength, 64 code points`. `minLength`, 0 where unset, refuses a shorter
+text as `MIN_LENGTH`, its `bound` the `minLength`. No other constraint error has a `bound`. A text
+written is held to the same bounds, and a value whose text is past them is refused to write.
+
+### A caller's refusal
+
+A format refuses through its `readRefusal` and `writeRefusal`, whose methods answer the error to
+throw. `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's, which answer the
+errors of What it refuses, and are the refusals of a format given none. A refusal given is checked
+where the format is made, and one that lacks a method is a `TypeError`.
+
+| Method                           | Of                                        | Handed after the read's `(text, from, to, format)`, or a write's `(text, format)` |
+| -------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------- |
+| `syntax`                         | every read; `writeString`                 | the reason and the index                                                          |
+| `bound`                          | every read and write                      | the constraint, `MIN` and its like or `MULTIPLE_OF`, and its bound                |
+| `fractionDigits`                 | a time, a date-time, a duration           | the `fractionDigits` in force                                                     |
+| `length`                         | a duration, a period                      | the constraint, the text's count of code points, and the bound                    |
+| `limit`                          | a time, a date-time, a duration, a period | the limit, its figure, and its index                                              |
+| `unwritable`, of a write refusal | a date, a date-time, a duration, a period | the format and the reason alone: `YEAR`, `MAGNITUDE`, `MONTHS_RANGE`              |
+
+A read's refusal is handed the very text the read was given, and its range. A write's is handed the
+text the write would answer, never the value: `bound` and `fractionDigits` the text the value is
+written as, and `syntax` the caller's text of `writeString`. A write's `length` is handed no text.
+What a method answers, the read or write throws.
 
 ## What it refuses
 
@@ -138,12 +239,12 @@ The strict form and nothing wider: a date-time has a `T` and an offset, a field 
 and a day is one its month has in its year. Second `60`, a leap second, which RFC 3339 admits and no
 value here holds, is refused as syntax.
 
-| Error                                                               | When                                                        | Carries                    |
-| ------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------- |
-| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`      | the text is not of the form                                 | `reason`, `index`          |
-| `DateConstraintError` and one for each other format, a `RangeError` | an option refuses the value, or the length of a span's text | `constraint`, `bound?`     |
-| `DateTimeLimitError`, `SpanLimitError`, each a `RangeError`         | the text is of the form and past a limit no option moves    | `limit`, `bound`, `index?` |
-| `DateTimeTextError`, `SpanTextError`, each a `RangeError`           | a value made by the caller has no text, as year 10000       | `reason`                   |
+| Error                                                             | When                                                        | Carries                    |
+| ----------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------- |
+| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`    | the text is not of the form                                 | `reason`, `index`          |
+| `DateConstraintError` and one for each other type, a `RangeError` | an option refuses the value, or the length of a span's text | `constraint`, `bound?`     |
+| `DateTimeLimitError`, `SpanLimitError`, each a `RangeError`       | the text is of the form and past a limit no option moves    | `limit`, `bound`, `index?` |
+| `DateTimeTextError`, `SpanTextError`, each a `RangeError`         | a value or its parts have no text, as year 10000            | `reason`                   |
 
 A limit is the library's own, and the same in every port. Its receiver stores the value another way,
 or reads it with another reader:
@@ -156,12 +257,13 @@ or reads it with another reader:
 
 A span's `bound` is a `bigint`, since a magnitude's figure is past 2^53 - 1. A date meets no limit.
 
-`DateTimeParserError` is the union of every refusal a read of a date, a time or a date-time raises:
-`DateTimeSyntaxError`, `DateConstraintError`, `TimeConstraintError`, `DateTimeConstraintError` and
-`DateTimeLimitError`. `SpanParserError` is that of a duration or a period: `SpanSyntaxError`,
-`DurationConstraintError`, `PeriodConstraintError` and `SpanLimitError`. `isDateTimeParserError(e)`
-and `isSpanParserError(e)` stand for catching either whole, and `instanceof` tells its kinds apart.
-A writer's refusal is neither.
+`DateTimeParserError` is the union of every error the library's read refusal of a date, a time or a
+date-time answers: `DateTimeSyntaxError`, `DateConstraintError`, `TimeConstraintError`,
+`DateTimeConstraintError` and `DateTimeLimitError`. `SpanParserError` is that of a duration or a
+period: `SpanSyntaxError`, `DurationConstraintError`, `PeriodConstraintError` and `SpanLimitError`.
+`isDateTimeParserError(e)` and `isSpanParserError(e)` stand for catching either whole, and
+`instanceof` tells its kinds apart. A write refused by the options throws the same errors as a read;
+a value the form cannot spell, a `DateTimeTextError` or a `SpanTextError`, is neither.
 
 A minor version may add a reason, a constraint, a limit or a kind of refusal; a caller that matches
 every reason, every constraint, every limit or every kind keeps a default case.
@@ -170,14 +272,42 @@ A refusal holds nothing of the input, and is safe to log. Its message states the
 index, as `the text has a month at index 5 outside 01 to 12`, or the option and its value, as
 `the date is before min 2026-01-01`, or the bound a text's length broke, or the limit a text passed
 and its figure. No message, field or cause holds a character or an octet of the text, a field read
-from it, or the value it names or a writer was given, and no refusal keeps another error as its
+from it, or the value it names or a write was given, and no refusal keeps another error as its
 cause. A caller that shows its text quotes it itself, with `@ltr8/unicode-units`' `quote`.
 
-An `index` counts UTF-16 units of a string and octets of a `Uint8Array`. `dateRefusal` and its like
-answer the same as frozen data and make no error, and `tryParse` and `isValid` throw nothing, with
-one exception. The octets of a date, a time or a date-time are read through a string, so a
+An `index` counts UTF-16 units of a string and octets of a `Uint8Array`, from the start of the
+whole text. A quiet read and `isValid` throw nothing but for a range that is not one, with one
+exception. The octets of a date, a time or a date-time are read through a string, so a range of a
 `Uint8Array` longer than the longest string the host holds, some 500 million octets in V8, throws
 the host's `RangeError` from every read of one. A span's are refused for their length first.
+
+## What changed from 1.0
+
+The parsers and the plain functions of 1.0 are gone, and no alias is kept. Each is a call on a
+format:
+
+| Removed                                                                | Replaced by                                                                            |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `parseDate(text)`                                                      | `STANDARD_DATE_FORMAT.read(text)`                                                      |
+| `tryParseDate(text)`                                                   | `STANDARD_DATE_FORMAT.tryRead(text)`                                                   |
+| `isValidDate(text)`                                                    | `STANDARD_DATE_FORMAT.isValid(text)`                                                   |
+| `dateRefusal(text)`                                                    | the error `STANDARD_DATE_FORMAT.read(text)` throws, or a `readRefusal` of the caller's |
+| `dateText(date)`                                                       | `STANDARD_DATE_FORMAT.write(date)`                                                     |
+| `dateParser(options)`                                                  | `dateFormat(options)`                                                                  |
+| `parser.parse(text)`, `parser.tryParse(text)`                          | `format.read(text)`, `format.tryRead(text)`                                            |
+| `parser.isValid(text)`                                                 | `format.isValid(text)`                                                                 |
+| `parser.refusal(text)`                                                 | the error `format.read(text)` throws                                                   |
+| `parser.violation(value)`                                              | `format.isWritable(value)`, and the error `format.write(value)` throws                 |
+| `parser.options`                                                       | `format.options`, which holds the defaults in force                                    |
+| `timeText(time, { zReading })`                                         | `timeFormat({ zReading }).write(time)`                                                 |
+| `dateTimeText(dateTime, { zReading })`                                 | `dateTimeFormat({ zReading }).write(dateTime)`                                         |
+| the types `DateOptions`, `DateParser` and their like                   | `DateFormatOptions`, `DateFormat` and their like                                       |
+| `OffsetTextOptions`                                                    | `TimeFormatOptions` or `DateTimeFormatOptions`, `zReading`                             |
+| `DateRefusal`, `DateTimeSyntaxRefusal` and every other refusal as data | the errors, which carry the same                                                       |
+
+The time, the date-time, the duration and the period have the same: `parseTime` is
+`STANDARD_TIME_FORMAT.read`, `durationParser` is `durationFormat`, and so on.
+`dateOptionViolations` and its like stay, and take the format's options.
 
 ## Requirements
 

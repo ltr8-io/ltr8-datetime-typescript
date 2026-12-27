@@ -1,15 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DateTimeSyntaxError,
-  isValidDate,
-  isValidDateTime,
-  isValidTime,
-  parseDate,
-  parseDateTime,
-  parseTime,
-  tryParseDate,
-  tryParseDateTime,
-  tryParseTime,
+  STANDARD_DATE_FORMAT,
+  STANDARD_DATE_TIME_FORMAT,
+  STANDARD_TIME_FORMAT,
   type DateTimeSyntaxReason,
 } from '../src/index.js';
 import { date, dateTime, isLogSafe, NOT_A_TEXT, NOT_STRINGS, time } from './values.js';
@@ -17,19 +11,19 @@ import { date, dateTime, isLogSafe, NOT_A_TEXT, NOT_STRINGS, time } from './valu
 type Format = 'DATE' | 'TIME' | 'DATE_TIME';
 
 const PARSE: Record<Format, (text: string) => unknown> = {
-  DATE: parseDate,
-  TIME: parseTime,
-  DATE_TIME: parseDateTime,
+  DATE: STANDARD_DATE_FORMAT.read,
+  TIME: STANDARD_TIME_FORMAT.read,
+  DATE_TIME: STANDARD_DATE_TIME_FORMAT.read,
 };
 const TRY_PARSE: Record<Format, (text: string) => unknown> = {
-  DATE: tryParseDate,
-  TIME: tryParseTime,
-  DATE_TIME: tryParseDateTime,
+  DATE: STANDARD_DATE_FORMAT.tryRead,
+  TIME: STANDARD_TIME_FORMAT.tryRead,
+  DATE_TIME: STANDARD_DATE_TIME_FORMAT.tryRead,
 };
 const IS_VALID: Record<Format, (text: string) => boolean> = {
-  DATE: isValidDate,
-  TIME: isValidTime,
-  DATE_TIME: isValidDateTime,
+  DATE: STANDARD_DATE_FORMAT.isValid,
+  TIME: STANDARD_TIME_FORMAT.isValid,
+  DATE_TIME: STANDARD_DATE_TIME_FORMAT.isValid,
 };
 
 /** Every refusal: the format, the text, the reason, and the index it names. */
@@ -213,30 +207,35 @@ describe('a text that is not of the form', () => {
 
 describe('a text of the form', () => {
   it('reads to its fields', () => {
-    expect(parseDate('0000-02-29')).toEqual(date(0, 2, 29));
-    expect(parseDate('9999-12-31')).toEqual(date(9999, 12, 31));
-    expect(parseDate('2000-02-29')).toEqual(date(2000, 2, 29));
-    expect(parseDate('2024-02-29')).toEqual(date(2024, 2, 29));
-    expect(parseTime('23:59:59.999999999-18:00')).toEqual(time(23, 59, 59, 999_999_999, -1080));
-    expect(parseTime('12:00:00.5+00:00')).toEqual(time(12, 0, 0, 500_000_000, 0));
-    expect(parseTime('12:00:00Z')).toEqual({ ...time(12, 0, 0, 0, 0), unknownOffset: true });
-    expect(parseDateTime('2026-01-01t00:00:00.000000001+05:30')).toEqual(
+    expect(STANDARD_DATE_FORMAT.read('0000-02-29')).toEqual(date(0, 2, 29));
+    expect(STANDARD_DATE_FORMAT.read('9999-12-31')).toEqual(date(9999, 12, 31));
+    expect(STANDARD_DATE_FORMAT.read('2000-02-29')).toEqual(date(2000, 2, 29));
+    expect(STANDARD_DATE_FORMAT.read('2024-02-29')).toEqual(date(2024, 2, 29));
+    expect(STANDARD_TIME_FORMAT.read('23:59:59.999999999-18:00')).toEqual(
+      time(23, 59, 59, 999_999_999, -1080),
+    );
+    expect(STANDARD_TIME_FORMAT.read('12:00:00.5+00:00')).toEqual(time(12, 0, 0, 500_000_000, 0));
+    expect(STANDARD_TIME_FORMAT.read('12:00:00Z')).toEqual({
+      ...time(12, 0, 0, 0, 0),
+      unknownOffset: true,
+    });
+    expect(STANDARD_DATE_TIME_FORMAT.read('2026-01-01t00:00:00.000000001+05:30')).toEqual(
       dateTime(2026, 1, 1, 0, 0, 0, 1, 330),
     );
-    expect(parseDateTime('1985-04-12T23:20:50.52Z')).toEqual({
+    expect(STANDARD_DATE_TIME_FORMAT.read('1985-04-12T23:20:50.52Z')).toEqual({
       ...dateTime(1985, 4, 12, 23, 20, 50, 520_000_000, 0),
       unknownOffset: true,
     });
-    expect(parseDateTime('1996-12-19T16:39:57-08:00')).toEqual(
+    expect(STANDARD_DATE_TIME_FORMAT.read('1996-12-19T16:39:57-08:00')).toEqual(
       dateTime(1996, 12, 19, 16, 39, 57, 0, -480),
     );
-    expect(parseDateTime('1937-01-01T12:00:27.87+00:20')).toEqual(
+    expect(STANDARD_DATE_TIME_FORMAT.read('1937-01-01T12:00:27.87+00:20')).toEqual(
       dateTime(1937, 1, 1, 12, 0, 27, 870_000_000, 20),
     );
   });
 
   it('spreads the fraction of a second over three fields of three digits', () => {
-    expect(parseTime('12:00:00.123456789+00:00')).toEqual({
+    expect(STANDARD_TIME_FORMAT.read('12:00:00.123456789+00:00')).toEqual({
       hour: 12,
       minute: 0,
       second: 0,
@@ -245,12 +244,12 @@ describe('a text of the form', () => {
       nanosecond: 789,
       offsetMinutes: 0,
     });
-    expect(parseTime('12:00:00.000001Z')).toMatchObject({
+    expect(STANDARD_TIME_FORMAT.read('12:00:00.000001Z')).toMatchObject({
       millisecond: 0,
       microsecond: 1,
       nanosecond: 0,
     });
-    expect(parseTime('12:00:00.1Z')).toMatchObject({
+    expect(STANDARD_TIME_FORMAT.read('12:00:00.1Z')).toMatchObject({
       millisecond: 100,
       microsecond: 0,
       nanosecond: 0,
@@ -258,30 +257,36 @@ describe('a text of the form', () => {
   });
 
   it('reads -00:00, the unknown offset, as an offset of zero and never negative zero', () => {
-    expect(Object.is(parseTime('12:00:00-00:00').offsetMinutes, 0)).toBe(true);
-    expect(Object.is(parseTime('12:00:00+00:00').offsetMinutes, 0)).toBe(true);
-    expect(Object.is(parseDateTime('2026-01-01T12:00:00-00:00').offsetMinutes, 0)).toBe(true);
-    expect(parseTime('12:00:00-00:01').offsetMinutes).toBe(-1);
+    expect(Object.is(STANDARD_TIME_FORMAT.read('12:00:00-00:00').offsetMinutes, 0)).toBe(true);
+    expect(Object.is(STANDARD_TIME_FORMAT.read('12:00:00+00:00').offsetMinutes, 0)).toBe(true);
+    expect(
+      Object.is(STANDARD_DATE_TIME_FORMAT.read('2026-01-01T12:00:00-00:00').offsetMinutes, 0),
+    ).toBe(true);
+    expect(STANDARD_TIME_FORMAT.read('12:00:00-00:01').offsetMinutes).toBe(-1);
   });
 
   it('keeps an offset beyond eighteen hours as it is written', () => {
-    expect(parseTime('21:30:00+20:00')).toEqual(time(21, 30, 0, 0, 1200));
-    expect(parseTime('01:30:00-23:59')).toEqual(time(1, 30, 0, 0, -1439));
-    expect(parseTime('18:00:00.5+18:01')).toEqual(time(18, 0, 0, 500_000_000, 1081));
-    expect(parseTime('00:00:00-18:01')).toEqual(time(0, 0, 0, 0, -1081));
-    expect(parseDateTime('2026-01-01T20:00:00+20:00')).toEqual(
+    expect(STANDARD_TIME_FORMAT.read('21:30:00+20:00')).toEqual(time(21, 30, 0, 0, 1200));
+    expect(STANDARD_TIME_FORMAT.read('01:30:00-23:59')).toEqual(time(1, 30, 0, 0, -1439));
+    expect(STANDARD_TIME_FORMAT.read('18:00:00.5+18:01')).toEqual(
+      time(18, 0, 0, 500_000_000, 1081),
+    );
+    expect(STANDARD_TIME_FORMAT.read('00:00:00-18:01')).toEqual(time(0, 0, 0, 0, -1081));
+    expect(STANDARD_DATE_TIME_FORMAT.read('2026-01-01T20:00:00+20:00')).toEqual(
       dateTime(2026, 1, 1, 20, 0, 0, 0, 1200),
     );
-    expect(parseDateTime('2025-12-31T00:02:00-23:59')).toEqual(
+    expect(STANDARD_DATE_TIME_FORMAT.read('2025-12-31T00:02:00-23:59')).toEqual(
       dateTime(2025, 12, 31, 0, 2, 0, 0, -1439),
     );
-    expect(parseDateTime('0000-01-01T00:00:00+20:00')).toEqual(dateTime(0, 1, 1, 0, 0, 0, 0, 1200));
-    expect(parseDateTime('9999-12-31T23:00:00-20:00')).toEqual(
+    expect(STANDARD_DATE_TIME_FORMAT.read('0000-01-01T00:00:00+20:00')).toEqual(
+      dateTime(0, 1, 1, 0, 0, 0, 0, 1200),
+    );
+    expect(STANDARD_DATE_TIME_FORMAT.read('9999-12-31T23:00:00-20:00')).toEqual(
       dateTime(9999, 12, 31, 23, 0, 0, 0, -1200),
     );
-    expect(parseTime('12:00:00+18:00').offsetMinutes).toBe(1080);
-    expect(parseDateTime('2026-01-01T12:00:00-18:00').offsetMinutes).toBe(-1080);
-    expect(parseTime('12:00:00+23:59').offsetMinutes).toBe(1439);
+    expect(STANDARD_TIME_FORMAT.read('12:00:00+18:00').offsetMinutes).toBe(1080);
+    expect(STANDARD_DATE_TIME_FORMAT.read('2026-01-01T12:00:00-18:00').offsetMinutes).toBe(-1080);
+    expect(STANDARD_TIME_FORMAT.read('12:00:00+23:59').offsetMinutes).toBe(1439);
   });
 
   it('answers a frozen value, the same from each of the three forms', () => {
@@ -300,8 +305,8 @@ describe('a text of the form', () => {
   });
 
   it('has the fields of its type and no other', () => {
-    expect(Object.keys(parseDate('2026-01-01'))).toEqual(['year', 'month', 'day']);
-    expect(Object.keys(parseTime('12:00:00+00:00'))).toEqual([
+    expect(Object.keys(STANDARD_DATE_FORMAT.read('2026-01-01'))).toEqual(['year', 'month', 'day']);
+    expect(Object.keys(STANDARD_TIME_FORMAT.read('12:00:00+00:00'))).toEqual([
       'hour',
       'minute',
       'second',
@@ -310,7 +315,7 @@ describe('a text of the form', () => {
       'nanosecond',
       'offsetMinutes',
     ]);
-    expect(Object.keys(parseDateTime('2026-01-01T12:00:00Z'))).toEqual([
+    expect(Object.keys(STANDARD_DATE_TIME_FORMAT.read('2026-01-01T12:00:00Z'))).toEqual([
       'year',
       'month',
       'day',

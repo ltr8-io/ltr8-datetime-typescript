@@ -4,9 +4,9 @@ import {
   compareDateTimes,
   compareTimes,
   dateTimeInstant,
-  parseDate,
-  parseDateTime,
-  parseTime,
+  STANDARD_DATE_FORMAT,
+  STANDARD_DATE_TIME_FORMAT,
+  STANDARD_TIME_FORMAT,
   type OffsetDateTime,
   type OffsetTime,
   type PlainDate,
@@ -22,8 +22,10 @@ describe('the order of dates', () => {
     ['0000-01-01', '9999-12-31', -1],
     ['1999-12-31', '2000-01-01', -1],
   ])('puts %s against %s as %i', (a, b, order) => {
-    expect(compareDates(parseDate(a), parseDate(b))).toBe(order);
-    expect(compareDates(parseDate(b), parseDate(a))).toBe(order === 0 ? 0 : -order);
+    expect(compareDates(STANDARD_DATE_FORMAT.read(a), STANDARD_DATE_FORMAT.read(b))).toBe(order);
+    expect(compareDates(STANDARD_DATE_FORMAT.read(b), STANDARD_DATE_FORMAT.read(a))).toBe(
+      order === 0 ? 0 : -order,
+    );
   });
 });
 
@@ -44,8 +46,10 @@ describe('the order of times', () => {
     ['01:30:00-23:59', '01:29:00Z', 0],
     ['00:00:00Z', '23:59:59.999999999Z', -1],
   ])('puts %s against %s as %i', (a, b, order) => {
-    expect(compareTimes(parseTime(a), parseTime(b))).toBe(order);
-    expect(compareTimes(parseTime(b), parseTime(a))).toBe(order === 0 ? 0 : -order);
+    expect(compareTimes(STANDARD_TIME_FORMAT.read(a), STANDARD_TIME_FORMAT.read(b))).toBe(order);
+    expect(compareTimes(STANDARD_TIME_FORMAT.read(b), STANDARD_TIME_FORMAT.read(a))).toBe(
+      order === 0 ? 0 : -order,
+    );
   });
 });
 
@@ -62,8 +66,12 @@ describe('the order of date-times', () => {
     ['0000-01-01T00:00:00Z', '9999-12-31T23:59:59.999999999Z', -1],
     ['1969-12-31T23:59:59.5Z', '1970-01-01T00:00:00Z', -1],
   ])('puts %s against %s as %i', (a, b, order) => {
-    expect(compareDateTimes(parseDateTime(a), parseDateTime(b))).toBe(order);
-    expect(compareDateTimes(parseDateTime(b), parseDateTime(a))).toBe(order === 0 ? 0 : -order);
+    expect(
+      compareDateTimes(STANDARD_DATE_TIME_FORMAT.read(a), STANDARD_DATE_TIME_FORMAT.read(b)),
+    ).toBe(order);
+    expect(
+      compareDateTimes(STANDARD_DATE_TIME_FORMAT.read(b), STANDARD_DATE_TIME_FORMAT.read(a)),
+    ).toBe(order === 0 ? 0 : -order);
   });
 });
 
@@ -84,7 +92,7 @@ describe('the instant of a date-time', () => {
     ['9999-12-31T23:59:59.999999999Z', 253_402_300_799_999, 253_402_300_799_999_999_999n],
     ['9999-12-31T23:00:00-20:00', 253_402_369_200_000, 253_402_369_200_000_000_000n],
   ])('of %s is %d milliseconds and %d nanoseconds', (text, milliseconds, nanoseconds) => {
-    const instant = dateTimeInstant(parseDateTime(text));
+    const instant = dateTimeInstant(STANDARD_DATE_TIME_FORMAT.read(text));
     expect(instant).toEqual({ epochMilliseconds: milliseconds, epochNanoseconds: nanoseconds });
     expect(Object.isFrozen(instant)).toBe(true);
   });
@@ -106,7 +114,7 @@ describe('the instant of a date-time', () => {
         `${String(year).padStart(4, '0')}-${two(month)}-${two(day)}` +
         `T${two(below(24))}:${two(below(60))}:${two(below(60))}.${String(millis).padStart(3, '0')}` +
         `${offset < 0 ? '-' : '+'}${two(Math.trunc(magnitude / 60))}:${two(magnitude % 60)}`;
-      const instant = dateTimeInstant(parseDateTime(text));
+      const instant = dateTimeInstant(STANDARD_DATE_TIME_FORMAT.read(text));
       expect(instant.epochMilliseconds).toBe(Date.parse(text));
       expect(instant.epochNanoseconds).toBe(BigInt(Date.parse(text)) * 1_000_000n);
     }
@@ -115,9 +123,9 @@ describe('the instant of a date-time', () => {
 
 describe('a value given to be ordered', () => {
   it('is refused where it is not one of the type', () => {
-    const aDate = parseDate('2026-01-01');
-    const aTime = parseTime('12:00:00Z');
-    const aDateTime = parseDateTime('2026-01-01T12:00:00Z');
+    const aDate = STANDARD_DATE_FORMAT.read('2026-01-01');
+    const aTime = STANDARD_TIME_FORMAT.read('12:00:00Z');
+    const aDateTime = STANDARD_DATE_TIME_FORMAT.read('2026-01-01T12:00:00Z');
     expect(() => compareDates(null as unknown as PlainDate, aDate)).toThrow(
       new TypeError('a must be an object'),
     );

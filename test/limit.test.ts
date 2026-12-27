@@ -1,47 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
   DateConstraintError,
-  dateParser,
-  dateText,
+  dateFormat,
   DateTimeConstraintError,
-  dateTimeParser,
-  dateTimeRefusal,
+  dateTimeFormat,
   DateTimeLimitError,
   DateTimeSyntaxError,
   DateTimeTextError,
   DurationConstraintError,
-  durationParser,
-  durationRefusal,
-  durationText,
+  durationFormat,
   isDateTimeParserError,
   isSpanParserError,
-  isValidDateTime,
-  isValidDuration,
-  isValidPeriod,
-  isValidTime,
-  parseDate,
-  parseDateTime,
-  parseDuration,
-  parsePeriod,
-  parseTime,
   PeriodConstraintError,
-  periodParser,
-  periodRefusal,
+  periodFormat,
   SpanLimitError,
   SpanSyntaxError,
   SpanTextError,
+  STANDARD_DATE_FORMAT,
+  STANDARD_DATE_TIME_FORMAT,
+  STANDARD_DURATION_FORMAT,
+  STANDARD_PERIOD_FORMAT,
+  STANDARD_TIME_FORMAT,
   TimeConstraintError,
-  timeParser,
-  timeRefusal,
-  tryParseDateTime,
-  tryParseDuration,
-  tryParsePeriod,
-  tryParseTime,
+  timeFormat,
   type DateTimeLimit,
   type DateTimeParserError,
   type SpanLimit,
   type SpanParserError,
 } from '../src/index.js';
+import { refusalOf } from './support.js';
 import { date, dateTime, duration, isLogSafe, NANOS_PER_SECOND, period } from './values.js';
 
 /**
@@ -52,10 +39,9 @@ import { date, dateTime, duration, isLogSafe, NANOS_PER_SECOND, period } from '.
 type Text = string | Uint8Array;
 
 interface Reads {
-  readonly parse: (text: Text) => unknown;
-  readonly tryParse: (text: Text) => unknown;
+  readonly read: (text: Text) => unknown;
+  readonly tryRead: (text: Text) => unknown;
   readonly isValid: (text: Text) => boolean;
-  readonly refusal: (text: Text) => object | undefined;
 }
 
 interface Family {
@@ -68,9 +54,13 @@ interface Family {
 const TIME: Family = {
   name: 'time',
   reads: [
-    { parse: parseTime, tryParse: tryParseTime, isValid: isValidTime, refusal: timeRefusal },
-    timeParser(),
-    timeParser({ fractionDigits: 0, min: parseTime('23:00:00Z') }),
+    {
+      read: STANDARD_TIME_FORMAT.read,
+      tryRead: STANDARD_TIME_FORMAT.tryRead,
+      isValid: STANDARD_TIME_FORMAT.isValid,
+    },
+    timeFormat(),
+    timeFormat({ fractionDigits: 0, min: STANDARD_TIME_FORMAT.read('23:00:00Z') }),
   ],
   error: DateTimeLimitError,
 };
@@ -79,13 +69,12 @@ const DATE_TIME: Family = {
   name: 'date-time',
   reads: [
     {
-      parse: parseDateTime,
-      tryParse: tryParseDateTime,
-      isValid: isValidDateTime,
-      refusal: dateTimeRefusal,
+      read: STANDARD_DATE_TIME_FORMAT.read,
+      tryRead: STANDARD_DATE_TIME_FORMAT.tryRead,
+      isValid: STANDARD_DATE_TIME_FORMAT.isValid,
     },
-    dateTimeParser(),
-    dateTimeParser({ fractionDigits: 3, max: dateTime(1900, 1, 1, 0, 0, 0, 0, 0) }),
+    dateTimeFormat(),
+    dateTimeFormat({ fractionDigits: 3, max: dateTime(1900, 1, 1, 0, 0, 0, 0, 0) }),
   ],
   error: DateTimeLimitError,
 };
@@ -94,13 +83,12 @@ const DURATION: Family = {
   name: 'duration',
   reads: [
     {
-      parse: parseDuration,
-      tryParse: tryParseDuration,
-      isValid: isValidDuration,
-      refusal: durationRefusal,
+      read: STANDARD_DURATION_FORMAT.read,
+      tryRead: STANDARD_DURATION_FORMAT.tryRead,
+      isValid: STANDARD_DURATION_FORMAT.isValid,
     },
-    durationParser(),
-    durationParser({ maxLength: 512, fractionDigits: 0, max: duration(NANOS_PER_SECOND) }),
+    durationFormat(),
+    durationFormat({ maxLength: 512, fractionDigits: 0, max: duration(NANOS_PER_SECOND) }),
   ],
   error: SpanLimitError,
 };
@@ -109,13 +97,12 @@ const PERIOD: Family = {
   name: 'period',
   reads: [
     {
-      parse: parsePeriod,
-      tryParse: tryParsePeriod,
-      isValid: isValidPeriod,
-      refusal: periodRefusal,
+      read: STANDARD_PERIOD_FORMAT.read,
+      tryRead: STANDARD_PERIOD_FORMAT.tryRead,
+      isValid: STANDARD_PERIOD_FORMAT.isValid,
     },
-    periodParser(),
-    periodParser({ minLength: 1, multipleOf: period(5), max: period(0) }),
+    periodFormat(),
+    periodFormat({ minLength: 1, multipleOf: period(5), max: period(0) }),
   ],
   error: SpanLimitError,
 };
@@ -180,22 +167,22 @@ describe.each(PAST.map((row) => [row[0].name, row[1], ...row] as const))(
     it(`is refused past ${limit} through every read, of a string and of its octets`, () => {
       for (const given of [text, ...octetForms(text)]) {
         for (const reads of family.reads) {
-          const error = thrownBy(() => reads.parse(given));
+          const error = thrownBy(() => reads.read(given));
           expect(error).toBeInstanceOf(family.error);
           expect(error).toBeInstanceOf(RangeError);
           expect(error).not.toBeInstanceOf(SyntaxError);
           expect(error).toMatchObject({ name: family.error.name, limit, bound, index });
-          const answered = reads.refusal(given);
+          const answered = refusalOf(reads, given);
           expect(answered).toStrictEqual({ limit, bound, index });
           expect(Object.isFrozen(answered)).toBe(true);
-          expect(reads.tryParse(given)).toBeUndefined();
+          expect(reads.tryRead(given)).toBeUndefined();
           expect(reads.isValid(given)).toBe(false);
         }
       }
     });
 
     it('states the limit, its figure and its index, and nothing of the text', () => {
-      const error = thrownBy(() => family.reads[0]?.parse(text)) as Error;
+      const error = thrownBy(() => family.reads[0]?.read(text)) as Error;
       expect(error.message).toContain(String(bound));
       expect(error.message).toContain(`at index ${String(index)}`);
       expect(isLogSafe(error.message)).toBe(true);
@@ -206,22 +193,26 @@ describe.each(PAST.map((row) => [row[0].name, row[1], ...row] as const))(
 
 describe('the message of a limit', () => {
   it('names the limit by its figure', () => {
-    expect((thrownBy(() => parseTime('12:00:00.0000000000Z')) as Error).message).toBe(
+    expect(
+      (thrownBy(() => STANDARD_TIME_FORMAT.read('12:00:00.0000000000Z')) as Error).message,
+    ).toBe(
       'the text has a fraction of more than 9 digits, the next at index 18, finer than a ' +
         'nanosecond, the finest resolution a value holds',
     );
-    expect((thrownBy(() => parseDuration('PT0.0000000000S')) as Error).message).toBe(
+    expect(
+      (thrownBy(() => STANDARD_DURATION_FORMAT.read('PT0.0000000000S')) as Error).message,
+    ).toBe(
       'the text has a fraction of more than 9 digits, the next at index 13, finer than a nanosecond',
     );
-    expect((thrownBy(() => parseDuration('P400000D')) as Error).message).toBe(
+    expect((thrownBy(() => STANDARD_DURATION_FORMAT.read('P400000D')) as Error).message).toBe(
       'the text has a component at index 1 that takes the magnitude past 9223372036854775807 ' +
         'nanoseconds, 2^63 - 1',
     );
-    expect((thrownBy(() => parsePeriod('P2147483648M')) as Error).message).toBe(
+    expect((thrownBy(() => STANDARD_PERIOD_FORMAT.read('P2147483648M')) as Error).message).toBe(
       'the text has a component at index 1 that takes the number of months past 2147483647, ' +
         'the end of a signed 32-bit count',
     );
-    expect((thrownBy(() => parsePeriod('-P2147483649M')) as Error).message).toBe(
+    expect((thrownBy(() => STANDARD_PERIOD_FORMAT.read('-P2147483649M')) as Error).message).toBe(
       'the text has a component at index 2 that takes the number of months past -2147483648, ' +
         'the end of a signed 32-bit count',
     );
@@ -245,31 +236,31 @@ describe('the message of a limit', () => {
 /** Every kind of refusal a read of a date, a time or a date-time raises, one of each. */
 function dateTimeKinds(): readonly unknown[] {
   return [
-    thrownBy(() => parseDate('2026-13-01')),
-    thrownBy(() => dateParser({ min: date(2030, 1, 1) }).parse('2026-01-01')),
-    thrownBy(() => timeParser({ fractionDigits: 0 }).parse('12:00:00.5Z')),
+    thrownBy(() => STANDARD_DATE_FORMAT.read('2026-13-01')),
+    thrownBy(() => dateFormat({ min: date(2030, 1, 1) }).read('2026-01-01')),
+    thrownBy(() => timeFormat({ fractionDigits: 0 }).read('12:00:00.5Z')),
     thrownBy(() =>
-      dateTimeParser({ max: dateTime(2000, 1, 1, 0, 0, 0, 0, 0) }).parse('2026-01-01T00:00:00Z'),
+      dateTimeFormat({ max: dateTime(2000, 1, 1, 0, 0, 0, 0, 0) }).read('2026-01-01T00:00:00Z'),
     ),
-    thrownBy(() => parseTime('12:00:00.0000000000Z')),
+    thrownBy(() => STANDARD_TIME_FORMAT.read('12:00:00.0000000000Z')),
   ];
 }
 
 /** Every kind of refusal a read of a duration or a period raises, one of each. */
 function spanKinds(): readonly unknown[] {
   return [
-    thrownBy(() => parseDuration('P1Y')),
-    thrownBy(() => durationParser({ max: duration(0n) }).parse('PT1S')),
-    thrownBy(() => periodParser({ maxLength: 3 }).parse('P100Y')),
-    thrownBy(() => parsePeriod('P2147483648M')),
+    thrownBy(() => STANDARD_DURATION_FORMAT.read('P1Y')),
+    thrownBy(() => durationFormat({ max: duration(0n) }).read('PT1S')),
+    thrownBy(() => periodFormat({ maxLength: 3 }).read('P100Y')),
+    thrownBy(() => STANDARD_PERIOD_FORMAT.read('P2147483648M')),
   ];
 }
 
-/** What is no refusal of a parse: a writer's refusal, the host's errors, and what is no error. */
+/** What is no refusal of a read: a writer's refusal, the host's errors, and what is no error. */
 function noneOfThem(): readonly unknown[] {
   return [
-    thrownBy(() => dateText(date(10_000, 1, 1))),
-    thrownBy(() => durationText(duration(MAGNITUDE + 1n))),
+    thrownBy(() => STANDARD_DATE_FORMAT.write(date(10_000, 1, 1))),
+    thrownBy(() => STANDARD_DURATION_FORMAT.write(duration(MAGNITUDE + 1n))),
     new Error('the text'),
     new RangeError('the text'),
     new SyntaxError('the text'),
@@ -341,46 +332,49 @@ describe('the guard of a family', () => {
 
 describe('the bound of a constraint', () => {
   it('is the length a text was held to, of a length alone', () => {
-    const durations = durationParser({ minLength: 3, maxLength: 6 });
-    const periods = periodParser({ minLength: 3, maxLength: 6 });
+    const durations = durationFormat({ minLength: 3, maxLength: 6 });
+    const periods = periodFormat({ minLength: 3, maxLength: 6 });
     for (const [reads, short, long] of [
       [durations, 'P1', 'PT0001S'],
       [periods, 'P1', 'P00001M'],
     ] as const) {
-      expect(thrownBy(() => reads.parse(short))).toMatchObject({
+      expect(thrownBy(() => reads.read(short))).toMatchObject({
         constraint: 'MIN_LENGTH',
         bound: 3,
       });
-      expect(reads.refusal(short)).toStrictEqual({ constraint: 'MIN_LENGTH', bound: 3 });
-      expect(thrownBy(() => reads.parse(long))).toMatchObject({
+      expect(refusalOf(reads, short)).toStrictEqual({ constraint: 'MIN_LENGTH', bound: 3 });
+      expect(thrownBy(() => reads.read(long))).toMatchObject({
         constraint: 'MAX_LENGTH',
         bound: 6,
       });
-      expect(reads.refusal(long)).toStrictEqual({ constraint: 'MAX_LENGTH', bound: 6 });
+      expect(refusalOf(reads, long)).toStrictEqual({ constraint: 'MAX_LENGTH', bound: 6 });
     }
     const long = `P${'0'.repeat(64)}1M`;
-    expect(thrownBy(() => parsePeriod(long))).toMatchObject({ bound: 64 });
-    expect(periodRefusal(long)).toStrictEqual({ constraint: 'MAX_LENGTH', bound: 64 });
+    expect(thrownBy(() => STANDARD_PERIOD_FORMAT.read(long))).toMatchObject({ bound: 64 });
+    expect(refusalOf(STANDARD_PERIOD_FORMAT, long)).toStrictEqual({
+      constraint: 'MAX_LENGTH',
+      bound: 64,
+    });
   });
 
   it('is absent from every other constraint', () => {
     const others: readonly (readonly [Reads, string])[] = [
-      [durationParser({ fractionDigits: 0 }), 'PT0.5S'],
-      [durationParser({ min: duration(NANOS_PER_SECOND) }), 'PT0S'],
-      [durationParser({ exclusiveMax: duration(0n) }), 'PT0S'],
-      [durationParser({ multipleOf: duration(NANOS_PER_SECOND) }), 'PT0.5S'],
-      [periodParser({ max: period(1) }), 'P2M'],
-      [periodParser({ exclusiveMin: period(1) }), 'P1M'],
-      [periodParser({ multipleOf: period(5) }), 'P2M'],
-      [dateParser({ max: date(2000, 1, 1) }), '2026-01-01'],
-      [timeParser({ fractionDigits: 0 }), '12:00:00.5Z'],
-      [dateTimeParser({ fractionDigits: 0 }), '2026-01-01T12:00:00.5Z'],
+      [durationFormat({ fractionDigits: 0 }), 'PT0.5S'],
+      [durationFormat({ min: duration(NANOS_PER_SECOND) }), 'PT0S'],
+      [durationFormat({ exclusiveMax: duration(0n) }), 'PT0S'],
+      [durationFormat({ multipleOf: duration(NANOS_PER_SECOND) }), 'PT0.5S'],
+      [periodFormat({ max: period(1) }), 'P2M'],
+      [periodFormat({ exclusiveMin: period(1) }), 'P1M'],
+      [periodFormat({ multipleOf: period(5) }), 'P2M'],
+      [dateFormat({ max: date(2000, 1, 1) }), '2026-01-01'],
+      [timeFormat({ fractionDigits: 0 }), '12:00:00.5Z'],
+      [dateTimeFormat({ fractionDigits: 0 }), '2026-01-01T12:00:00.5Z'],
     ];
     for (const [reads, text] of others) {
-      const error = thrownBy(() => reads.parse(text));
+      const error = thrownBy(() => reads.read(text));
       expect(error, text).toHaveProperty('constraint');
       expect('bound' in (error as object), text).toBe(false);
-      const answered = reads.refusal(text);
+      const answered = refusalOf(reads, text);
       expect(answered, text).toHaveProperty('constraint');
       expect('bound' in (answered ?? {}), text).toBe(false);
     }

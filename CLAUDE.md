@@ -205,18 +205,22 @@ Each is easy to break silently; the test that holds it is named.
   fields' ranges**, so that one text has one refusal (`reason.test.ts`, `span-reason.test.ts`,
   `limit.test.ts`).
 - **A refusal's reason and index, or its limit, bound and index, or its constraint, are the
-  contract**: an index counts UTF-16 units of a string, octets of a `Uint8Array` (`octets.test.ts`,
-  `refusal.test.ts`, `limit.test.ts`).
+  contract**: an index counts UTF-16 units of a string, octets of a `Uint8Array`, from the start of
+  the whole text whatever range is read (`octets.test.ts`, `format.test.ts`, `limit.test.ts`).
 - **A limit is its own kind of refusal**, which no option moves: `FRACTION_LENGTH`, `MAGNITUDE` and
   `MONTHS_RANGE`, the hub README's list, are refused as `DateTimeLimitError` or `SpanLimitError`
   with the figure as `bound`, and never as syntax. Every refusal of a read is one of
-  `DateTimeParserError` or `SpanParserError`, and no writer's refusal is (`limit.test.ts`,
-  `test/hub/datetime.test.ts`, which reads the list from the README).
-- **A refusal as data is the one the error carries**, of the functions and of a parser alike
-  (`refusal.test.ts`).
+  `DateTimeParserError` or `SpanParserError`, and no refusal of a value the form cannot spell is
+  (`limit.test.ts`, `test/hub/datetime.test.ts`, which reads the list from the README).
+- **A caller's refusal is handed what the README says and nothing more**: a read's the very text it
+  was given, its range, the format and why; a write's the text it would answer and never the value,
+  its `length` no text and its `unwritable` the reason alone. What the refusal answers is thrown
+  (`format.test.ts`).
+- **A format is frozen and its functions need no receiver**; its `options` are frozen, the defaults
+  in force and no refusal (`format.test.ts`, `parser.test.ts`).
 - **A time keeps its offset as it is written**, one beyond eighteen hours included, and an offset
   of zero is the unknown local offset or a known 0 as the reading of `Z` says, `rfc9557` by default
-  and `rfc3339` as an option of a parser and a writer; the two are equal in time
+  and `rfc3339` as an option of a format; the two are equal in time
   (`unknown-offset.test.ts`, `text.test.ts`).
 - **Times and date-times are ordered by the instant, and a time's bound judges its time of day in
   UTC**, whatever the offset (`order.test.ts`, `parser.test.ts`).
@@ -226,15 +230,21 @@ Each is easy to break silently; the test that holds it is named.
   constraint whose `bound` is the length it was held to, and with no value; no other constraint has
   a `bound`. A length counts code points, a lone surrogate and each maximal subpart of octets that
   is not UTF-8 counting one, so that every port refuses the same texts, and by default is at
-  most 64. A date, a time and a date-time are as long as their form is (`length.test.ts`).
+  most 64. A write is held to the same bounds. A date, a time and a date-time are as long as their
+  form is (`length.test.ts`).
 - **A component is judged by its count of significant digits before a `bigint` is made of it**, so
   no text of a span meets the host's own limit (`span-reason.test.ts`, on a stand-in for a host that
   holds little).
-- **A value in range is read back from its text** (`text.test.ts`).
-- **Options no parser can be made with are every violation, in the order a parser judges them**, and
+- **What a format writes its read gives back as the same value, and what its read refuses it
+  refuses to write**, but for a span's length, which judges a spelling (`text.test.ts`,
+  `format.test.ts`).
+- **A write of parts judges a part no value has first, a `RangeError` or a `TypeError`, then what
+  the form cannot spell, then the options**, in the order a read judges them (`format.test.ts`,
+  `text.test.ts`).
+- **Options no format can be made with are every violation, in the order a format judges them**, and
   the first is what the factory throws (`parser.test.ts`, `span-parser.test.ts`).
 - **A refusal holds nothing of the input**, and is safe to log: no message, field or cause of a
-  syntax, constraint, limit or writer's refusal, thrown or answered as data, holds a character or
+  syntax, constraint, limit or writer's refusal holds a character or
   an octet of the text, a field read from it, or the value it names or a writer was given, and
   none has a cause. A message states the reason and the index, or the option and its value, or a
   length's bound, or a limit, its figure and the index (`no-input.test.ts`,

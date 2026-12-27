@@ -1,17 +1,13 @@
 /**
- * The one scanner behind every reading of a date, a time and a date-time. A fault is answered
- * and never thrown: where `explain`, as the frozen data of why and where, of which a read that
- * raises makes its error and which a refusal function returns; and otherwise as undefined, so
- * that the forms that only say whether a text is read build nothing. The form is walked first,
- * then the fraction's length, a limit, and then the fields, in the order `DateTimeSyntaxReason`
- * states; a value is built from fields already judged.
+ * The one scanner behind every read of a date, a time and a date-time. A fault is answered and
+ * never thrown: where `explain`, as data of why and where, of which a format makes what its read
+ * refusal is handed; and otherwise as undefined, so that the reads that answer no refusal build
+ * nothing. The form is walked first, then the fraction's length, a limit, and then the fields, in
+ * the order `DateTimeSyntaxReason` states; a value is built from fields already judged. An index
+ * is into the text scanned.
  */
 
-import type {
-  DateTimeLimitRefusal,
-  DateTimeSyntaxReason,
-  DateTimeSyntaxRefusal,
-} from './errors.js';
+import type { DateTimeLimit, DateTimeSyntaxReason } from './errors.js';
 import {
   lengthOfMonth,
   type OffsetDateTime,
@@ -20,8 +16,25 @@ import {
   type ZReading,
 } from './values.js';
 
+/**
+ * Why and where a text is no date, time or date-time: the reason, its index, and what the form
+ * expects there, which the error's detail words.
+ */
+export interface DateTimeScanFault {
+  readonly reason: DateTimeSyntaxReason;
+  readonly index: number;
+  readonly expected: string;
+}
+
+/** The limit a time or a date-time passes, its figure and where. */
+export interface DateTimeScanLimit {
+  readonly limit: DateTimeLimit;
+  readonly bound: number;
+  readonly index: number;
+}
+
 /** What a scan answers of a text it refuses: the refusal where it explains, and else nothing. */
-type Refused = DateTimeSyntaxRefusal | undefined;
+type Refused = DateTimeScanFault | undefined;
 
 /** `d` is a digit and any other character itself. */
 const DATE = 'dddd-dd-dd';
@@ -47,7 +60,7 @@ const LOWER_T = 0x74;
 const UPPER_Z = 0x5a;
 const LOWER_Z = 0x7a;
 
-export function scanDate(text: string, explain: true): PlainDate | DateTimeSyntaxRefusal;
+export function scanDate(text: string, explain: true): PlainDate | DateTimeScanFault;
 export function scanDate(text: string, explain: false): PlainDate | undefined;
 export function scanDate(text: string, explain: boolean): PlainDate | Refused {
   const end = form(text, 0, DATE, explain);
@@ -68,13 +81,13 @@ export function scanTime(
   text: string,
   explain: true,
   reading?: ZReading,
-): OffsetTime | DateTimeSyntaxRefusal | DateTimeLimitRefusal;
+): OffsetTime | DateTimeScanFault | DateTimeScanLimit;
 export function scanTime(text: string, explain: false, reading?: ZReading): OffsetTime | undefined;
 export function scanTime(
   text: string,
   explain: boolean,
   reading: ZReading = 'rfc9557',
-): OffsetTime | Refused | DateTimeLimitRefusal {
+): OffsetTime | Refused | DateTimeScanLimit {
   const offset = timeForm(text, 0, explain);
   if (typeof offset !== 'number') {
     return offset;
@@ -93,7 +106,7 @@ export function scanDateTime(
   text: string,
   explain: true,
   reading?: ZReading,
-): OffsetDateTime | DateTimeSyntaxRefusal | DateTimeLimitRefusal;
+): OffsetDateTime | DateTimeScanFault | DateTimeScanLimit;
 export function scanDateTime(
   text: string,
   explain: false,
@@ -103,7 +116,7 @@ export function scanDateTime(
   text: string,
   explain: boolean,
   reading: ZReading = 'rfc9557',
-): OffsetDateTime | Refused | DateTimeLimitRefusal {
+): OffsetDateTime | Refused | DateTimeScanLimit {
   const separator = form(text, 0, DATE, explain);
   if (typeof separator !== 'number') {
     return separator;
@@ -327,34 +340,39 @@ function refusedAt(
   index: number,
   expected = '',
 ): Refused {
-  return explain
-    ? Object.freeze({ reason, index, detail: detail(reason, index, expected) })
-    : undefined;
+  return explain ? { reason, index, expected } : undefined;
 }
 
 /**
  * What is answered of a fraction of more than nine digits, `index` being the tenth: the limit
  * where `explain`, and else nothing.
  */
-function pastFraction(explain: boolean, index: number): DateTimeLimitRefusal | undefined {
-  return explain
-    ? Object.freeze({ limit: 'FRACTION_LENGTH', bound: NANO_DIGITS, index })
-    : undefined;
+function pastFraction(explain: boolean, index: number): DateTimeScanLimit | undefined {
+  return explain ? { limit: 'FRACTION_LENGTH', bound: NANO_DIGITS, index } : undefined;
 }
 
 /**
  * The predicate a refusal states, made of its reason, its index and what the form expects there
- * alone: a refusal holds nothing of the text, so that it is safe to log.
+ * alone: a refusal holds nothing of the text, so that it is safe to log. Where what the form
+ * expects is not known, the empty string, the predicate names the place alone.
  */
-function detail(reason: DateTimeSyntaxReason, index: number, expected: string): string {
+export function dateTimeDetail(
+  reason: DateTimeSyntaxReason,
+  index: number,
+  expected: string,
+): string {
   const at = String(index);
   switch (reason) {
     case 'DIGIT':
     case 'SEPARATOR':
     case 'OFFSET':
-      return `has a character other than ${expected} at index ${at}`;
+      return expected === ''
+        ? `has a character out of place at index ${at}`
+        : `has a character other than ${expected} at index ${at}`;
     case 'END':
-      return `ends at index ${at}, where ${expected} belongs`;
+      return expected === ''
+        ? `ends at index ${at}, before its form is complete`
+        : `ends at index ${at}, where ${expected} belongs`;
     case 'TRAILING':
       return `continues at index ${at}, after its form is complete`;
     case 'MONTH':

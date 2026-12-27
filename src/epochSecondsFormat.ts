@@ -56,11 +56,11 @@ export type EpochSecondsBoundConstraint = Exclude<EpochSecondsConstraint, Length
  * - `minLength`, `maxLength`: as a duration format's, 0 and 64 where they are absent, in code
  *   points.
  * - `maxDigits`: the most digits a count's text may have, an integer of 1 to 512: every digit
- *   written, leading zeros among them, and not the sign, so that `0000000000000001` has sixteen
- *   and `-000000000000001` fifteen. A digit past it is refused for `DIGIT` at its place, as the form
- *   is read and before the count is judged: under 15, `1000000000000000` is refused at index 15 and
- *   `-1000000000000000` at 16. A figure above `maxLength` is one no text reaches. Absent, no bound
- *   but the length's.
+ *   written, leading zeros among them, and not the sign, so that `0000000000000001` has
+ *   sixteen and `-000000000000001` fifteen. A digit past it is refused for `DIGIT` at its place,
+ *   as the form is read and before the count is judged: under 15, `1000000000000000` is refused
+ *   at index 15 and `-1000000000000000` at 16. A figure above `maxLength` is one no text
+ *   reaches. Absent, no bound but the length's.
  * - `min`, `exclusiveMin`, `max`, `exclusiveMax`: the counts admitted, each an integer within
  *   ±999,999,999,999,999, RFC 9651's range of an Integer. Where neither `min` nor `exclusiveMin` is
  *   given the lower bound is `min` -62,167,219,200, 0000-01-01T00:00:00Z; where neither `max` nor
@@ -752,7 +752,7 @@ export function epochSecondsFormat(options: EpochSecondsFormatOptions = {}): Epo
     },
   });
 
-  /** The text of a count, once it is judged: `value` is the count, or the nearest `number` to it. */
+  /** The text of a count, once judged: `value` is the count, or the nearest `number` to it. */
   const written = (text: string, value: number): string => {
     const length =
       text.length < minLength ? 'MIN_LENGTH' : text.length > maxLength ? 'MAX_LENGTH' : undefined;

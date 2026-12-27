@@ -259,5 +259,6 @@ Each is easy to break silently; the test that holds it is named.
   `refusal-message.test.ts`, `octets.test.ts`, `limit.test.ts`).
 - **Every case of the hub's suite runs, and passes but for those listed as differences**, each
   with why (`test/hub/datetime.test.ts`, and `test/hub/epochSeconds.ts` for a count of seconds).
-  No capability is declared lacking. The test asserts how many run and how many are skipped. A failing case is a defect of the library or of
-  the case, and either is an issue at the hub: neither the reader nor the case is bent to pass.
+  No capability is declared lacking. The test asserts how many run and how many are skipped. A
+  failing case is a defect of the library or of the case, and either is an issue at the hub:
+  neither the reader nor the case is bent to pass.

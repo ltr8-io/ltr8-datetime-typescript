@@ -46,7 +46,7 @@ const AFTER = '00';
 const BEFORE_OCTETS = new TextEncoder().encode(BEFORE);
 const AFTER_OCTETS = new TextEncoder().encode(AFTER);
 
-/** The format that writes every count a bound may be: its text is the one a case's `text` states. */
+/** The format that writes every count a bound may be: its text is the one a case's `text` holds. */
 const WRITER = epochSecondsFormat({ min: -WIDEST, max: WIDEST });
 
 function integer(held: Json | undefined, name: string): number {
@@ -420,7 +420,7 @@ function judgeConstraint(c: HubCase): string[] {
   return out;
 }
 
-/** A case of a `value`: the instant it states, and where it holds no fraction the count, written. */
+/** A case of a `value`: the instant it states, and where it has no fraction the count, written. */
 function judgeValue(c: HubCase, value: Readonly<Record<string, Json>>): string[] {
   const seconds = integer(value.seconds, 'seconds');
   const nanosecond = integer(value.nanosecond, 'nanosecond');

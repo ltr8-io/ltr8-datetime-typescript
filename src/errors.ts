@@ -615,10 +615,10 @@ export class EpochSecondsConstraintError extends RangeError {
 
 /**
  * Every refusal the library's read refusals of a date, a time, a date-time and a count of seconds
- * answer: its syntax, constraint and limit errors, and no other. {@link isDateTimeParserError} stands for catching them
- * all, and `instanceof` tells them apart. A minor version may add a kind, so a caller that matches
- * every kind keeps a default case. {@link DateTimeTextError} and {@link EpochSecondsTextError},
- * a writer's, are none of them.
+ * answer: its syntax, constraint and limit errors, and no other. {@link isDateTimeParserError}
+ * stands for catching them all, and `instanceof` tells them apart. A minor version may add a
+ * kind, so a caller that matches every kind keeps a default case. {@link DateTimeTextError} and
+ * {@link EpochSecondsTextError}, a writer's, are none of them.
  */
 export type DateTimeParserError =
   | DateTimeSyntaxError

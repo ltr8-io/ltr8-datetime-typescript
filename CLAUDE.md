@@ -69,9 +69,12 @@ npm run smoke            # packs, installs into a throwaway project, imports it 
 CI runs the job on Node 24, the oldest `package.json` admits, and on the newest released line.
 
 `test/hub/` asks the library every case of the hub's conformance suite, through every entry point it
-gives the case's format; `test/hub/suite.ts` reads a suite to the contract in its `README.md`, and
-is the same file in every TypeScript port whose hub holds stated cases. It finds the hub where
-`LTR8_HUB_DATETIME` names a checkout, or in the directory `LTR8_HUBS` names, or in
+gives the case's format; `test/hub/suite.ts` reads a suite to the contract in its `README.md`, at
+version 3 of the case format, and is the same file in every TypeScript port whose hub holds stated
+cases. `test/hub/writes.ts` tells the library's refusal of a write by its kind, and is the caller's
+write refusal each write is asked through as well; `test/hub/runner.test.ts` and the planted tests
+of `test/hub/datetime.test.ts` prove each comparison the runner makes by a wrong answer it fails.
+It finds the hub where `LTR8_HUB_DATETIME` names a checkout, or in the directory `LTR8_HUBS` names, or in
 `.references/hubs/`, or beside this repository. **A hub that is not found reads green**: its cases
 skip unless `LTR8_REQUIRE_HUB_VECTORS` is set, as CI and the release set it. The commit is pinned in
 `scripts/fetch-references.sh`, and moving it is a change like any other.
@@ -259,6 +262,9 @@ Each is easy to break silently; the test that holds it is named.
   `refusal-message.test.ts`, `octets.test.ts`, `limit.test.ts`).
 - **Every case of the hub's suite runs, and passes but for those listed as differences**, each
   with why (`test/hub/datetime.test.ts`, and `test/hub/epochSeconds.ts` for a count of seconds).
-  No capability is declared lacking. The test asserts how many run and how many are skipped. A
+  No capability is declared lacking, and no case is listed. A write is held to the case's whole
+  answer, its text or its refusal's kind, reason or constraint, count and bound, and each
+  comparison has a planted wrong answer it fails (`test/hub/runner.test.ts`). The test asserts how
+  many run and how many are skipped. A
   failing case is a defect of the library or of the case, and either is an issue at the hub:
   neither the reader nor the case is bent to pass.

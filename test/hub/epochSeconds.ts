@@ -4,7 +4,6 @@ import {
   epochSecondsDateTime,
   epochSecondsFormat,
   epochSecondsOptionViolations,
-  EpochSecondsTextError,
   STANDARD_DATE_TIME_FORMAT,
   STANDARD_EPOCH_SECONDS_FORMAT,
   type EpochSecondsFormat,
@@ -12,20 +11,28 @@ import {
   type EpochSecondsReadRefusal,
 } from '../../src/index.js';
 import {
+  askedAgain,
   codePointIndex,
+  type ConstraintRefusal,
+  constraintDiffers,
   describeThrown,
+  expectedRefusal,
+  type Format,
   hasLoneSurrogate,
   type HubCase,
   type Json,
   jsonDiffers,
   judgeOptions,
   judgeRead,
-  judgeWrite,
   type Outcome,
   outcomeOf,
   type Question,
+  refusalText,
   type SyntaxRefusal,
+  type WriteAnswer,
+  WriteJudge,
 } from './suite.js';
+import { ANSWERING, brokenLength, lengthBounds, writeAnswerOf } from './writes.js';
 
 /**
  * The hub's cases of `epoch-seconds`, as its README, A count of seconds, states the reader. Each
@@ -37,7 +44,6 @@ import {
 
 const WIDEST = 999_999_999_999_999;
 const NANOS = 1_000_000_000n;
-const LENGTHS = ['min_length', 'max_length'];
 const BOUNDS = ['min', 'exclusive_min', 'max', 'exclusive_max'];
 
 /** Before a range, a digit and a character beyond U+FFFF; after it, digits. */
@@ -45,6 +51,26 @@ const BEFORE = '5\u{1F600}';
 const AFTER = '00';
 const BEFORE_OCTETS = new TextEncoder().encode(BEFORE);
 const AFTER_OCTETS = new TextEncoder().encode(AFTER);
+
+/**
+ * What makes each format the judge asks of a case: the library's, but in the runner's own tests,
+ * which plant a wrong answer in it ({@link withPlantedFormats}).
+ */
+let make: (options: EpochSecondsFormatOptions) => EpochSecondsFormat = epochSecondsFormat;
+
+/** Runs `run` with `planted` making each format of a case's options that the judge asks. */
+export function withPlantedFormats<T>(
+  planted: (options: EpochSecondsFormatOptions) => EpochSecondsFormat,
+  run: () => T,
+): T {
+  const was = make;
+  make = planted;
+  try {
+    return run();
+  } finally {
+    make = was;
+  }
+}
 
 /** The format that writes every count a bound may be: its text is the one a case's `text` holds. */
 const WRITER = epochSecondsFormat({ min: -WIDEST, max: WIDEST });
@@ -75,16 +101,19 @@ function optionsOf(
   return bounds ? out : { ...out, min: -WIDEST, max: WIDEST };
 }
 
-/** The case's options but its lengths: the format a value read is written by. */
-function withoutLengths(options: Readonly<Record<string, Json>> = {}): Record<string, Json> {
-  return Object.fromEntries(
-    Object.entries(options).filter(([option]) => !LENGTHS.includes(option)),
-  );
+/** The case's options but `left`. */
+function without(
+  options: Readonly<Record<string, Json>> = {},
+  left: readonly string[],
+): Record<string, Json> {
+  return Object.fromEntries(Object.entries(options).filter(([option]) => !left.includes(option)));
 }
 
 /** What a caller's refusal is handed, as the error it answers holds it. */
 class Handed extends Error {
-  constructor(readonly refused: { readonly reason: string; readonly index: number } | string) {
+  constructor(
+    readonly refused: { readonly reason: string; readonly index: number } | ConstraintRefusal,
+  ) {
     super('a caller’s refusal');
   }
 }
@@ -92,8 +121,10 @@ class Handed extends Error {
 const CALLER_READ: EpochSecondsReadRefusal = {
   syntax: (_text, _from, _to, _format, reason, index) => new Handed({ reason, index }),
   maxDigits: (_text, _from, _to, _format, _bound, index) => new Handed({ reason: 'DIGIT', index }),
-  length: (_text, _from, _to, _format, constraint) => new Handed(constraint),
-  bound: (_text, _from, _to, _format, constraint) => new Handed(constraint),
+  length: (_text, _from, _to, _format, constraint, count, bound) =>
+    new Handed({ constraint: constraint.toLowerCase(), count, bound }),
+  bound: (_text, _from, _to, _format, constraint) =>
+    new Handed({ constraint: constraint.toLowerCase() }),
 };
 
 /** One way a text is given to a read, and how an index into what is given is the case's. */
@@ -196,32 +227,79 @@ function syntaxOf(
   thrown: unknown,
 ): { readonly reason: string; readonly index: number } | undefined {
   if (thrown instanceof DateTimeSyntaxError) return { reason: thrown.reason, index: thrown.index };
-  if (thrown instanceof Handed && typeof thrown.refused !== 'string') return thrown.refused;
+  if (thrown instanceof Handed && 'reason' in thrown.refused) return thrown.refused;
   return undefined;
 }
 
-/** The constraint a refusal names, as a case names it, `MAX` as `max`. */
-function constraintOf(thrown: unknown): string | undefined {
-  if (thrown instanceof EpochSecondsConstraintError) return thrown.constraint.toLowerCase();
-  if (thrown instanceof Handed && typeof thrown.refused === 'string') {
-    return thrown.refused.toLowerCase();
+/**
+ * The constraint a refusal names, as a case names it, `MAX` as `max`, with a length's count and
+ * bound.
+ */
+function constraintOf(thrown: unknown): ConstraintRefusal | undefined {
+  if (thrown instanceof EpochSecondsConstraintError) {
+    return {
+      constraint: thrown.constraint.toLowerCase(),
+      ...(thrown.count === undefined ? {} : { count: thrown.count }),
+      ...(thrown.bound === undefined ? {} : { bound: thrown.bound }),
+    };
   }
+  if (thrown instanceof Handed && 'constraint' in thrown.refused) return thrown.refused;
   return undefined;
-}
-
-function isWriterRefusal(thrown: unknown): boolean {
-  return thrown instanceof EpochSecondsTextError;
 }
 
 /** The formats a case's text is asked of: the one its options make, and the standard's too. */
 function formatsOf(c: HubCase): readonly (readonly [string, EpochSecondsFormat])[] {
-  const made = epochSecondsFormat(optionsOf(c.options));
+  const made = make(optionsOf(c.options));
   return c.options === undefined
     ? [
         ['epochSecondsFormat', made],
         ['STANDARD_EPOCH_SECONDS_FORMAT', STANDARD_EPOCH_SECONDS_FORMAT],
       ]
     : [['epochSecondsFormat', made]];
+}
+
+/**
+ * The formats a count is written by: those a case's text is asked of, and the one its options make
+ * with the caller's write refusal. `options` are the case's, unless a spelling out of bounds leaves
+ * one out.
+ */
+function writersOf(
+  c: HubCase,
+  options: Readonly<Record<string, Json>> | undefined = c.options,
+): readonly (readonly [string, EpochSecondsFormat])[] {
+  const asked: HubCase = options === undefined ? c : { ...c, options };
+  return [
+    ...formatsOf(asked),
+    [
+      "epochSecondsFormat with a caller's refusal",
+      make({ ...optionsOf(options), writeRefusal: ANSWERING.epochSeconds }),
+    ],
+  ];
+}
+
+/**
+ * The writes of one count, and of its instant, by every writer of `writers`, and their checks,
+ * each held to `expected`; the count's own write only where `nanosecond` is 0, since a count holds
+ * no fraction.
+ */
+function judgeWrites(
+  writers: readonly (readonly [string, EpochSecondsFormat])[],
+  seconds: number,
+  nanosecond: number,
+  expected: WriteAnswer,
+  out: string[],
+  again = false,
+): void {
+  const judged = new WriteJudge(expected, out, writeAnswerOf, again);
+  const instant = { epochNanoseconds: BigInt(seconds) * NANOS + BigInt(nanosecond) };
+  for (const [name, format] of writers) {
+    judged.write(`${name}.writeInstant`, () => format.writeInstant(instant));
+    judged.check(`${name}.isWritableInstant`, format.isWritableInstant(instant));
+    if (nanosecond === 0) {
+      judged.write(`${name}.write`, () => format.write(seconds));
+      judged.check(`${name}.isWritable`, format.isWritable(seconds));
+    }
+  }
 }
 
 function isFields(value: Json | undefined): value is Readonly<Record<string, Json>> {
@@ -237,7 +315,7 @@ function accepted(c: HubCase): Readonly<Record<string, Json>> | undefined {
 function questions(c: HubCase, given: Given): readonly Question<unknown>[] {
   const { text, from, to, kind } = given;
   const formats = formatsOf(c);
-  const caller = epochSecondsFormat({ ...optionsOf(c.options), readRefusal: CALLER_READ });
+  const caller = make({ ...optionsOf(c.options), readRefusal: CALLER_READ });
   const each = <T>(entry: string, ask: (format: EpochSecondsFormat) => T): Record<string, T> =>
     Object.fromEntries(formats.map(([of, format]) => [`${of}.${entry}(${kind})`, ask(format)]));
   const syntax = (thrown: unknown): SyntaxRefusal | undefined => {
@@ -246,7 +324,7 @@ function questions(c: HubCase, given: Given): readonly Question<unknown>[] {
       ? undefined
       : { reason: refused.reason, index: given.index(refused.index) };
   };
-  const writer = epochSecondsFormat(optionsOf(withoutLengths(c.options)));
+  const bounded = lengthBounds(c.options);
   const seconds = (answer: number, held: Json): string | undefined =>
     isFields(held)
       ? jsonDiffers(answer, held.seconds ?? 'no seconds')
@@ -257,8 +335,8 @@ function questions(c: HubCase, given: Given): readonly Question<unknown>[] {
     boolean: each('isValid', (format) => () => format.isValid(text, from, to)),
     syntax,
     constraint: constraintOf,
+    lengthBounds: bounded,
     differs: seconds,
-    write: (answer) => writer.write(answer),
   };
   const byCaller: Question<number> = {
     raising: {
@@ -271,6 +349,7 @@ function questions(c: HubCase, given: Given): readonly Question<unknown>[] {
     },
     syntax,
     constraint: constraintOf,
+    lengthBounds: bounded,
     differs: seconds,
   };
   const instant: Question<string> = {
@@ -284,6 +363,7 @@ function questions(c: HubCase, given: Given): readonly Question<unknown>[] {
     }),
     syntax,
     constraint: constraintOf,
+    lengthBounds: bounded,
     differs: (answer, held) =>
       isFields(held) && typeof held.seconds === 'number'
         ? jsonDiffers(answer, String(BigInt(held.seconds) * NANOS))
@@ -297,6 +377,7 @@ function questions(c: HubCase, given: Given): readonly Question<unknown>[] {
     }),
     syntax,
     constraint: constraintOf,
+    lengthBounds: bounded,
     differs: (answer, held) =>
       isFields(held)
         ? jsonDiffers(answer, held.text ?? 'no text')
@@ -307,6 +388,7 @@ function questions(c: HubCase, given: Given): readonly Question<unknown>[] {
     optional: each('tryReadString', (format) => () => format.tryReadString(text, from, to)),
     syntax,
     constraint: constraintOf,
+    lengthBounds: bounded,
     differs: (answer) => jsonDiffers(answer, given.asGiven),
   };
   return [count, byCaller, instant, ownText, asGiven] as readonly Question<unknown>[];
@@ -350,11 +432,15 @@ function judgeWriteString(c: HubCase): string[] {
             `${c.refused.reason} at ${String(c.refused.index)}`,
         );
       }
-    } else if (constraintOf(outcome.thrown) !== c.refused.constraint) {
-      out.push(
-        `${name}.writeString threw ${describeThrown(outcome.thrown)}, expected the constraint ` +
-          String(c.refused.constraint),
-      );
+    } else {
+      const stated = constraintOf(outcome.thrown);
+      const bound = lengthBounds(c.options)[c.refused.constraint ?? ''];
+      if (stated === undefined || constraintDiffers(stated, c.refused, bound)) {
+        out.push(
+          `${name}.writeString threw ${describeThrown(outcome.thrown)}, expected ` +
+            refusalText(c.refused),
+        );
+      }
     }
   }
   return out;
@@ -377,80 +463,78 @@ function shown(outcome: { readonly value: unknown } | { readonly thrown: unknown
   return 'value' in outcome ? JSON.stringify(outcome.value) : describeThrown(outcome.thrown);
 }
 
-/** An accepted count written as an instant too, and the checks of both writes. */
+/**
+ * An accepted count written, and its instant, by every writer of the case's options: the text the
+ * case states. In a spelling out of bounds, a `written` that a length of the case's breaks, set or
+ * by default, each write is refused for that length with the code points of `written` as its
+ * count; and where the case sets it, the writers of its options but that one write `written`.
+ */
 function judgeWritten(c: HubCase): string[] {
   const held = accepted(c);
-  if (held === undefined || c.written === undefined) return [];
+  const written = c.written;
+  if (held === undefined || written === undefined) return [];
   const seconds = integer(held.seconds, 'seconds');
-  const writer = epochSecondsFormat(optionsOf(withoutLengths(c.options)));
-  const out = judgeWrite(c, () =>
-    writer.writeInstant({ epochNanoseconds: BigInt(seconds) * NANOS }),
-  );
-  if (
-    !writer.isWritable(seconds) ||
-    !writer.isWritableInstant({ epochNanoseconds: BigInt(seconds) * NANOS })
-  ) {
-    out.push('isWritable or isWritableInstant answered false of a count read');
+  const out: string[] = [];
+  const broken = brokenLength(c.options, written);
+  if (broken === undefined) {
+    judgeWrites(writersOf(c), seconds, 0, { text: written }, out);
+    return out;
   }
-  return out.map((s) => `writeInstant: ${s}`);
+  judgeWrites(writersOf(c), seconds, 0, { kind: 'constraint', ...broken }, out);
+  if (c.options?.[broken.name] !== undefined) {
+    judgeWrites(
+      writersOf(c, without(c.options, [broken.name])),
+      seconds,
+      0,
+      { text: written },
+      out,
+    );
+  }
+  return out;
 }
 
 /**
  * The value of a case refused for a bound, read again with the widest bounds in place of the
- * case's, written by the format of its options but the lengths: refused for the case's bound. A
- * count past the widest has no value read, and is asked nothing.
+ * case's, written by every writer of all the case's options: refused for the case's bound, or for
+ * a length the case sets that the text the write would write breaks, whose count is not compared.
+ * A count past the widest has no value read, and is asked nothing.
  */
-function judgeConstraint(c: HubCase): string[] {
-  const constraint = c.refused?.constraint;
-  if (constraint === undefined || !BOUNDS.includes(constraint)) return [];
-  const widest = epochSecondsFormat(optionsOf(c.options, false));
+function judgeConstraint(c: HubCase, format: Format): string[] {
+  const refused = c.refused;
+  const constraint = refused?.constraint;
+  if (refused === undefined || constraint === undefined || !BOUNDS.includes(constraint)) return [];
   const text = c.input ?? c.octets;
   if (text === undefined) return [];
-  const read = widest.tryRead(text);
-  if (read === undefined) return [];
-  const writer = epochSecondsFormat(optionsOf(withoutLengths(c.options)));
-  const out: string[] = [];
-  const written = outcomeOf(() => writer.write(read));
-  if (!('thrown' in written) || constraintOf(written.thrown) !== constraint) {
-    out.push(
-      `the write of the count read again answered ${shown(written)}, expected ${constraint}`,
-    );
+  const read = make(optionsOf(c.options, false)).tryRead(text);
+  if (read === undefined) {
+    askedAgain();
+    return [];
   }
-  if (writer.isWritable(read)) out.push('isWritable answered true of a count refused');
+  const length = brokenLength(c.options, WRITER.write(read));
+  const expected: WriteAnswer =
+    length !== undefined && c.options?.[length.name] !== undefined
+      ? { kind: 'constraint', name: length.name, bound: length.bound }
+      : expectedRefusal(refused, format, [], lengthBounds(c.options));
+  const out: string[] = [];
+  judgeWrites(writersOf(c), read, 0, expected, out, true);
   return out;
 }
 
 /** A case of a `value`: the instant it states, and where it has no fraction the count, written. */
-function judgeValue(c: HubCase, value: Readonly<Record<string, Json>>): string[] {
+function judgeValue(c: HubCase, value: Readonly<Record<string, Json>>, format: Format): string[] {
   const seconds = integer(value.seconds, 'seconds');
   const nanosecond = integer(value.nanosecond, 'nanosecond');
-  const instant = { epochNanoseconds: BigInt(seconds) * NANOS + BigInt(nanosecond) };
-  const writable = c.refused === undefined;
+  const expected: WriteAnswer =
+    c.refused === undefined
+      ? { text: c.written ?? '' }
+      : expectedRefusal(c.refused, format, [], lengthBounds(c.options));
   const out: string[] = [];
-  for (const [name, format] of formatsOf(c)) {
-    out.push(
-      ...judgeWrite(c, () => format.writeInstant(instant), isWriterRefusal).map(
-        (s) => `${name}.writeInstant: ${s}`,
-      ),
-    );
-    if (format.isWritableInstant(instant) !== writable) {
-      out.push(`${name}.isWritableInstant answered ${String(!writable)}`);
-    }
-    if (nanosecond === 0) {
-      out.push(
-        ...judgeWrite(c, () => format.write(seconds), isWriterRefusal).map(
-          (s) => `${name}.write: ${s}`,
-        ),
-      );
-      if (format.isWritable(seconds) !== writable) {
-        out.push(`${name}.isWritable answered ${String(!writable)}`);
-      }
-    }
-  }
+  judgeWrites(writersOf(c), seconds, nanosecond, expected, out);
   return out;
 }
 
-export function judgeEpochSeconds(c: HubCase): string[] {
+/** Judges a case of a count, `format` being what the README lists for it. */
+export function judgeEpochSeconds(c: HubCase, format: Format): string[] {
   if (c.refused?.options === true) {
     const out: string[] = [];
     const violations = outcomeOf(() => epochSecondsOptionViolations(optionsOf(c.options)));
@@ -471,7 +555,7 @@ export function judgeEpochSeconds(c: HubCase): string[] {
   const value = c.value;
   if (value !== undefined) {
     if (!isFields(value)) return ['the value is no object'];
-    return judgeValue(c, value);
+    return judgeValue(c, value, format);
   }
   if (c.input === undefined && c.octets === undefined) {
     return ['the case holds neither a text, octets nor a value'];
@@ -481,10 +565,13 @@ export function judgeEpochSeconds(c: HubCase): string[] {
     out.push('epochSecondsOptionViolations found one, and the case makes a format');
   }
   for (const given of givens(c)) {
-    const [count, ...others] = questions(c, given);
-    if (count !== undefined) out.push(...judgeRead(c, count));
-    for (const question of others) out.push(...judgeRead(unwritten(c), question));
+    for (const question of questions(c, given)) out.push(...judgeRead(unwritten(c), question));
   }
-  out.push(...judgeWriteString(c), ...judgeDateTime(c), ...judgeWritten(c), ...judgeConstraint(c));
+  out.push(
+    ...judgeWriteString(c),
+    ...judgeDateTime(c),
+    ...judgeWritten(c),
+    ...judgeConstraint(c, format),
+  );
   return out;
 }

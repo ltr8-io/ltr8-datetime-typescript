@@ -49,6 +49,16 @@ What it gains:
   its `unwritable` the format and the reason alone.
 - `ZeroOffset`, `Instant`, `LengthConstraint`, `LengthOptions`, the bound constraints of each format
   and the resolved options of each.
+- `EpochSecondsFormat`, a count of seconds from 1970-01-01T00:00:00Z, a `number`, for RFC 9651's
+  Date among others (ltr8-io/ltr8-datetime#58): `epochSecondsFormat(options)`,
+  `STANDARD_EPOCH_SECONDS_FORMAT`, `epochSecondsOptionViolations`, `EPOCH_SECONDS_READ_REFUSAL` and
+  `EPOCH_SECONDS_WRITE_REFUSAL`. Its options are `allowLeadingZeros`, `maxDigits`, `minLength`,
+  `maxLength` and the four bounds, integers, the years 0000 to 9999 where a side is unset. It reads
+  the count, its `EpochInstant` and the text as given, and writes a count, an `Instant` and a text.
+  It refuses its form for `DIGIT`, a `DateTimeSyntaxError`, a digit past `maxDigits` among it; its
+  options with `EpochSecondsConstraintError`, of `EpochSecondsConstraint`; and an instant with a
+  fraction of a second with `EpochSecondsTextError`, `FRACTION`. `epochSecondsDateTime(seconds)` is
+  the date-time of a count, of the unknown offset.
 
 What changed:
 
@@ -63,9 +73,10 @@ What changed:
 - A duration past 2^63 - 1 nanoseconds or a period past a signed 32-bit count, given to a write,
   is refused as a `SpanTextError`. 1.0.0's `parser.violation` threw a `RangeError` of it.
 - A value function that answers `null` or `undefined` is the caller's fault, a `TypeError`.
-- The hub's suite is read at its commit `53db188`. Its 1,451 cases of epoch seconds, a format the
-  hub marks the Java's alone and awaiting rulings, are declared lacking, as the capability
-  `epoch_seconds` (ltr8-io/ltr8-datetime#58); the other 5,364 run and pass.
+- The hub's suite is read at its commit `53db188`, every case of its 6,815: no capability is
+  declared lacking. Eight cases of `epoch-seconds-writing` are listed as differences: the suite
+  there writes a count past the default range with no option, and the format of no option refuses
+  it for `min` or `max`, as version 3 of the suite does.
 
 - `DurationConstraintError` and `PeriodConstraintError` of `MIN_LENGTH` and `MAX_LENGTH` carry
   `count`, the text's length in code points, beside `bound`: of a read, the range read; of a write,
@@ -76,8 +87,10 @@ What changed:
   in place of 1.0.0's `DateOptions` and its like; what they answer of the same options is
   unchanged.
 
+- `DateTimeParserError` and `isDateTimeParserError` take in `EpochSecondsConstraintError`.
+
 The values, their orders, `dateTimeInstant`, the reasons, the constraints, the limits, the errors
-but for the `count` above, and `isDateTimeParserError` and `isSpanParserError` are unchanged.
+but for the `count` above, and `isSpanParserError` are unchanged.
 
 ## 1.0.0 - 2026-12-17
 

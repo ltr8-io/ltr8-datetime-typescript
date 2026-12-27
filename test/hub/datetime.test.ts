@@ -40,7 +40,7 @@ import {
 import {
   codePointIndex,
   type Counts,
-  type Declarations,
+  type Differences,
   describeHubSuite,
   describeThrown,
   type Format,
@@ -58,6 +58,7 @@ import {
   suiteLimits,
   type SyntaxRefusal,
 } from './suite.js';
+import { judgeEpochSeconds } from './epochSeconds.js';
 
 /**
  * ltr8-datetime's stated cases, each asked of every format's entry points: the reads of a value,
@@ -122,7 +123,6 @@ function format(
 }
 
 // A case states a limit as a reason, as any other refusal, so the reasons keep the three limits.
-// `epoch-seconds` is listed so that the suite is read whole: its cases are declared and skipped.
 const FORMATS: Readonly<Record<string, Format>> = {
   date: format(BOUNDS, DATE_TIME_REASONS, ['YEAR']),
   time: format([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, [], ['z_reading']),
@@ -139,14 +139,7 @@ const FORMATS: Readonly<Record<string, Format>> = {
   ),
 };
 
-/**
- * The capability of the hub's own that this port lacks: the hub marks `epoch-seconds` unsettled,
- * the Java's alone, and the TypeScript has no format of it until the hub's rulings are made.
- */
-const DECLARED: Declarations = {
-  epoch_seconds:
-    'no format epoch-seconds: the hub marks it the Java port’s alone, its choices awaiting a ruling',
-};
+/** The capability of the hub's own, as its README states what marks it. This port lacks none. */
 const OWN: OwnCapabilities = { epoch_seconds: (c) => c.format === 'epoch-seconds' };
 
 /** The limits of the library, by its two kinds: a `Record`, so that a limit added is listed. */
@@ -1096,23 +1089,44 @@ function judge(c: HubCase): string[] {
       return judgeWith(c, DURATION);
     case 'period':
       return judgeWith(c, PERIOD);
+    case 'epoch-seconds':
+      return judgeEpochSeconds(c);
     default:
       return [`no format of the library is ${c.format}`];
   }
 }
 
-/** What the suite comes to at the pinned commit. It changes with the pin. */
-const COUNTS: Counts = { run: 5364, skipped: { epoch_seconds: 1451 } };
+/**
+ * The cases this port answers otherwise, each with why. At this pin the suite writes a count of a
+ * value case past the default range, as the Java's plain writes do; a write of a format here is
+ * judged by its options, and the format of no option refuses it for `min` or `max`, as version 3
+ * of the suite states of the same cases (its README, A count of seconds).
+ */
+const PAST_DEFAULT =
+  'a count past the default range, which the format of no option refuses for min or max, as the ' +
+  'suite at version 3 does';
+const DIFFERENCES: Differences = {
+  'epoch-seconds-writing.written.9': PAST_DEFAULT,
+  'epoch-seconds-writing.written.10': PAST_DEFAULT,
+  'epoch-seconds-writing.written.11': PAST_DEFAULT,
+  'epoch-seconds-writing.written.12': PAST_DEFAULT,
+  'epoch-seconds-writing.written.13': PAST_DEFAULT,
+  'epoch-seconds-writing.written.14': PAST_DEFAULT,
+  'epoch-seconds-writing.written.17': PAST_DEFAULT,
+  'epoch-seconds-writing.written.18': PAST_DEFAULT,
+};
 
-describeHubSuite('ltr8-datetime', FORMATS, judge, COUNTS, {}, DECLARED, OWN);
+/** What the suite comes to at the pinned commit. It changes with the pin. */
+const COUNTS: Counts = { run: 6815, skipped: {} };
+
+describeHubSuite('ltr8-datetime', FORMATS, judge, COUNTS, DIFFERENCES, {}, OWN);
 
 describe("the README's list of limits", () => {
   it.skipIf(!('directory' in SUITE))('is the limits of this port, each of its kind', () => {
     const kindOf = (format: string): Readonly<Record<string, true>> =>
       format === 'duration' || format === 'period' ? SPAN_LIMITS : DATE_TIME_LIMITS;
     for (const [limit, reads] of LIMITS) {
-      // The limits of a format this port declares it lacks are no limits of its.
-      for (const format of reads.filter((read) => read !== 'epoch-seconds')) {
+      for (const format of reads) {
         expect(Object.keys(kindOf(format)), `${limit} of ${format}`).toContain(limit);
       }
     }

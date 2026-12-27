@@ -13,6 +13,7 @@ import {
 import {
   beginTally,
   type ConstraintRefusal,
+  countsFaults,
   expectedRefusal,
   type Format,
   type HubCase,
@@ -360,6 +361,55 @@ describe('the tally of the entry points asked', () => {
       'fault of the judge: it asked no write',
     ]);
     expect(unaskedFaults(['read(string)'], asked)).toEqual([]);
+  });
+});
+
+describe("the totals of a run, against the runner's figures", () => {
+  const counts = { run: 3, skipped: { octets: 2 }, asked: { 'read(string)': 3, write: 1 } };
+  const found = (
+    run: number,
+    skipped: Record<string, number>,
+    asked: Record<string, number>,
+  ): Parameters<typeof countsFaults>[1] => ({
+    run,
+    skipped,
+    asked: new Map(Object.entries(asked)),
+  });
+
+  it('find no fault where each figure is the stated one', () => {
+    expect(countsFaults(counts, found(3, { octets: 2 }, { write: 1, 'read(string)': 3 }))).toEqual(
+      [],
+    );
+  });
+
+  it('fault a case more or less run, or skipped by a capability', () => {
+    expect(countsFaults(counts, found(2, { octets: 2 }, counts.asked))).toEqual([
+      '2 cases run, where the runner states 3',
+    ]);
+    expect(countsFaults(counts, found(3, { octets: 1, count: 1 }, counts.asked))).toEqual([
+      'count took 1 cases, where the runner states 0',
+      'octets took 1 cases, where the runner states 2',
+    ]);
+    expect(countsFaults(counts, found(3, {}, counts.asked))).toEqual([
+      'octets took 0 cases, where the runner states 2',
+    ]);
+  });
+
+  it('fault an entry point asked more or less, or asked and not stated', () => {
+    expect(countsFaults(counts, found(3, { octets: 2 }, { 'read(string)': 2, write: 1 }))).toEqual([
+      'read(string) asked 2 times, where the runner states 3',
+    ]);
+    expect(countsFaults(counts, found(3, { octets: 2 }, { 'read(string)': 3 }))).toEqual([
+      'write asked 0 times, where the runner states 1',
+    ]);
+    expect(
+      countsFaults(counts, found(3, { octets: 2 }, { ...counts.asked, 'write again': 1 })),
+    ).toEqual(['write again asked 1 times, where the runner states 0']);
+  });
+
+  it('hold no entry point where the runner states none', () => {
+    const unstated = { run: 3, skipped: { octets: 2 } };
+    expect(countsFaults(unstated, found(3, { octets: 2 }, { write: 7 }))).toEqual([]);
   });
 });
 

@@ -1110,6 +1110,45 @@ export interface Counts {
   readonly asked?: Readonly<Record<string, number>>;
 }
 
+/** What a run of a suite came to, as {@link Counts} states it. */
+export interface Found {
+  readonly run: number;
+  readonly skipped: Readonly<Record<string, number>>;
+  readonly asked: ReadonlyMap<string, number>;
+}
+
+/**
+ * Each way a run of the suite, `found`, differs from `counts`, what the port's runner states it
+ * comes to at the pin: the cases run, the cases each capability declared took, and, where `counts`
+ * holds them, the times each entry point was asked, one that was asked and is not stated included.
+ */
+export function countsFaults(counts: Counts, found: Found): string[] {
+  const out: string[] = [];
+  if (found.run !== counts.run) {
+    out.push(`${String(found.run)} cases run, where the runner states ${String(counts.run)}`);
+  }
+  const names = (of: Readonly<Record<string, number>>, more: Iterable<string> = []) =>
+    [...new Set([...Object.keys(of), ...more])].sort();
+  for (const name of names(counts.skipped, Object.keys(found.skipped))) {
+    const stated = counts.skipped[name] ?? 0;
+    const times = found.skipped[name] ?? 0;
+    if (times !== stated) {
+      out.push(`${name} took ${String(times)} cases, where the runner states ${String(stated)}`);
+    }
+  }
+  const asked = counts.asked;
+  if (asked !== undefined) {
+    for (const name of names(asked, found.asked.keys())) {
+      const stated = asked[name] ?? 0;
+      const times = found.asked.get(name) ?? 0;
+      if (times !== stated) {
+        out.push(`${name} asked ${String(times)} times, where the runner states ${String(stated)}`);
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * The tests of a hub's suite: one for each file, every case of it judged by `judge`, and a last
  * one of the totals, which are `counts`, so that a case lost on its way to the judge fails. A case
@@ -1201,16 +1240,10 @@ export function describeHubSuite(
       // whole.
       expect(judged, report).toBe(suite.files.length);
       expect(faults.map((f) => `${f.file}: ${f.fault}`)).toEqual([]);
-      expect({ run, skipped: Object.fromEntries(lacked) }, report).toEqual({
-        run: counts.run,
-        skipped: counts.skipped,
-      });
-      if (counts.asked !== undefined) {
-        const sorted = [...totals].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-        expect(Object.fromEntries(sorted), 'the entry points asked over the suite').toEqual(
-          counts.asked,
-        );
-      }
+      expect(
+        countsFaults(counts, { run, skipped: Object.fromEntries(lacked), asked: totals }),
+        report,
+      ).toEqual([]);
       expect(
         Object.keys(differences).filter((id) => !met.has(id)),
         'each listed difference names a case of the suite',

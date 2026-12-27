@@ -47,6 +47,7 @@ import {
   codePointIndex,
   type ConstraintRefusal,
   constraintDiffers,
+  countDiffers,
   type Counts,
   describeHubSuite,
   describeThrown,
@@ -1847,6 +1848,41 @@ describe('the judge, given a format with an answer planted', () => {
     expect(guarded(c, leaving('readNanoseconds(a view of UTF-8)'))).toEqual([
       'fault of the judge: it asked no readNanoseconds(a view of UTF-8)',
     ]);
+    // A judge that asks every write again of a value refused, but one, is faulted for that one.
+    const leavingOut =
+      (judgeCase: (o: HubCase) => string[], left: string) =>
+      (o: HubCase): string[] => {
+        const out = judgeCase(o);
+        const held = tally();
+        beginTally();
+        for (let i = 0; i < held.counts; i++) countDiffers(0, 0);
+        for (let i = 0; i < held.again; i++) askedAgain();
+        for (const [entry, times] of held.asked) {
+          if (entry !== left) for (let i = 0; i < times; i++) noteAsked(entry);
+        }
+        return out;
+      };
+    const aboveMax = first(
+      (o) => o.format === 'duration' && o.input !== undefined && o.refused?.constraint === 'max',
+    );
+    const judgeDuration = (o: HubCase) => judgeWith(o, DURATION);
+    expect(guarded(aboveMax, judgeDuration)).toEqual([]);
+    for (const write of ['write', 'writeParts', 'isWritable', 'isWritableParts']) {
+      expect(guarded(aboveMax, leavingOut(judgeDuration, `${write} again`))).toEqual([
+        `fault of the judge: it asked no ${write} again`,
+      ]);
+    }
+    const countAboveMax = first(
+      (o) =>
+        o.format === 'epoch-seconds' && o.input !== undefined && o.refused?.constraint === 'max',
+    );
+    const judgeCount = (o: HubCase) => judgeEpochSeconds(o, EPOCH_SECONDS);
+    expect(guarded(countAboveMax, judgeCount)).toEqual([]);
+    for (const write of ['writeInstant', 'isWritableInstant', 'write', 'isWritable']) {
+      expect(guarded(countAboveMax, leavingOut(judgeCount, `${write} again`))).toEqual([
+        `fault of the judge: it asked no ${write} again`,
+      ]);
+    }
     const refused: HubCase = {
       id: 't.4',
       format: 'epoch-seconds',

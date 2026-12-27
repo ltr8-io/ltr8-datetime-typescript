@@ -86,7 +86,9 @@ What changed:
 - The hub's suite is read at its commit `5f330a7`, at version 3 of the case format, every case of
   its 6,932: no capability is declared lacking, and no case is listed as a difference. A write is
   held to the case's whole answer: its text, or the kind of its refusal, its reason or constraint,
-  and a length's count and bound, through the library's refusal and a caller's.
+  and a length's count and bound, through the library's refusal and a caller's. Each entry point a
+  case's shape asks is asked of it, every read of every form of its text and every write, and the
+  times each is asked over the suite are held to exact figures.
 
 - `DurationConstraintError` and `PeriodConstraintError` of `MIN_LENGTH` and `MAX_LENGTH` carry
   `count`, the text's length in code points, beside `bound`: of a read, the range read; of a write,

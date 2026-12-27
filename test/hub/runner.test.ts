@@ -18,9 +18,11 @@ import {
   type HubCase,
   jsonDiffers,
   judgeRead,
+  noteAsked,
   type Question,
   type SyntaxRefusal,
   tally,
+  unaskedFaults,
   type WriteAnswer,
   WriteJudge,
 } from './suite.js';
@@ -111,6 +113,49 @@ describe('a read', () => {
     expect(read(ACCEPTED, { nanoseconds: '86400000000000' })).toEqual([]);
     expect(read(ACCEPTED, { nanoseconds: '86400000000001' })).not.toEqual([]);
     expect(read(ACCEPTED, new Planted({ reason: 'DIGIT', index: 1 }))).not.toEqual([]);
+  });
+
+  it('quiet, sees a value of a text refused, a refusal of a text accepted and a throw', () => {
+    const quiet = (c: HubCase, answer: unknown) =>
+      judgeRead(c, {
+        raising: {},
+        optional: {
+          q: () => {
+            if (answer instanceof Error) throw answer;
+            return answer;
+          },
+        },
+        syntax: () => undefined,
+        differs: (value, accepted) => jsonDiffers(value as never, accepted),
+      });
+    expect(quiet(REFUSED, undefined)).toEqual([]);
+    expect(quiet(REFUSED, { nanoseconds: '1' })).toEqual(['q accepted, expected DIGIT at 2']);
+    expect(quiet(LONG, { nanoseconds: '1' })).not.toEqual([]);
+    expect(quiet(ACCEPTED, { nanoseconds: '86400000000000' })).toEqual([]);
+    expect(quiet(ACCEPTED, undefined)).toEqual(['q refused, expected accepted']);
+    expect(quiet(ACCEPTED, { nanoseconds: '1' })).not.toEqual([]);
+    expect(quiet(REFUSED, new Error('planted'))).not.toEqual([]);
+  });
+
+  it('by a check, sees true of a text refused, false of one accepted, and a throw', () => {
+    const valid = (c: HubCase, answer: boolean | Error) =>
+      judgeRead(c, {
+        raising: {},
+        boolean: {
+          v: () => {
+            if (answer instanceof Error) throw answer;
+            return answer;
+          },
+        },
+        syntax: () => undefined,
+        differs: () => undefined,
+      });
+    expect(valid(REFUSED, false)).toEqual([]);
+    expect(valid(REFUSED, true)).toEqual(['v answered true, expected DIGIT at 2']);
+    expect(valid(LONG, true)).not.toEqual([]);
+    expect(valid(ACCEPTED, true)).toEqual([]);
+    expect(valid(ACCEPTED, false)).toEqual(['v answered false, expected accepted']);
+    expect(valid(ACCEPTED, new Error('planted'))).not.toEqual([]);
   });
 
   it('counts each count it compares', () => {
@@ -283,6 +328,38 @@ describe("the library's refusal of a write", () => {
       count: 4,
       bound: 3,
     });
+  });
+});
+
+describe('the tally of the entry points asked', () => {
+  it('counts each entry point told it, and each write and check by its name', () => {
+    beginTally();
+    noteAsked('read(string)');
+    noteAsked('read(string)');
+    noteAsked('isValid(UTF-8)');
+    const out: string[] = [];
+    const judged = new WriteJudge({ text: 'P1D' }, out, writeAnswerOf);
+    judged.write("durationFormat with a caller's refusal.write", () => 'P1D');
+    judged.check('STANDARD(duration).isWritable', true);
+    new WriteJudge({ text: 'P1D' }, out, writeAnswerOf, true).write('d.writeParts', () => 'P1D');
+    expect(Object.fromEntries(tally().asked)).toEqual({
+      'read(string)': 2,
+      'isValid(UTF-8)': 1,
+      write: 1,
+      isWritable: 1,
+      'writeParts again': 1,
+    });
+    beginTally();
+    expect(tally().asked.size).toBe(0);
+  });
+
+  it("faults each entry point required and not asked, as the judge's", () => {
+    const asked = new Map([['read(string)', 1]]);
+    expect(unaskedFaults(['read(string)', 'tryRead(string)', 'write'], asked)).toEqual([
+      'fault of the judge: it asked no tryRead(string)',
+      'fault of the judge: it asked no write',
+    ]);
+    expect(unaskedFaults(['read(string)'], asked)).toEqual([]);
   });
 });
 

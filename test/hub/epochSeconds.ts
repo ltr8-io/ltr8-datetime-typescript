@@ -9,6 +9,7 @@ import {
   type EpochSecondsFormat,
   type EpochSecondsFormatOptions,
   type EpochSecondsReadRefusal,
+  type OffsetDateTime,
 } from '../../src/index.js';
 import {
   askedAgain,
@@ -22,6 +23,7 @@ import {
   type HubCase,
   type Json,
   jsonDiffers,
+  noteAsked,
   judgeOptions,
   judgeRead,
   type Outcome,
@@ -58,6 +60,9 @@ const AFTER_OCTETS = new TextEncoder().encode(AFTER);
  */
 let make: (options: EpochSecondsFormatOptions) => EpochSecondsFormat = epochSecondsFormat;
 
+/** The conversion of a count to its date-time the judge asks, the library's but where planted. */
+let convert: (seconds: number) => OffsetDateTime = epochSecondsDateTime;
+
 /** Runs `run` with `planted` making each format of a case's options that the judge asks. */
 export function withPlantedFormats<T>(
   planted: (options: EpochSecondsFormatOptions) => EpochSecondsFormat,
@@ -69,6 +74,20 @@ export function withPlantedFormats<T>(
     return run();
   } finally {
     make = was;
+  }
+}
+
+/** Runs `run` with `planted` the conversion of a count to its date-time that the judge asks. */
+export function withPlantedConversion<T>(
+  planted: (seconds: number) => OffsetDateTime,
+  run: () => T,
+): T {
+  const was = convert;
+  convert = planted;
+  try {
+    return run();
+  } finally {
+    convert = was;
   }
 }
 
@@ -316,8 +335,20 @@ function questions(c: HubCase, given: Given): readonly Question<unknown>[] {
   const { text, from, to, kind } = given;
   const formats = formatsOf(c);
   const caller = make({ ...optionsOf(c.options), readRefusal: CALLER_READ });
-  const each = <T>(entry: string, ask: (format: EpochSecondsFormat) => T): Record<string, T> =>
-    Object.fromEntries(formats.map(([of, format]) => [`${of}.${entry}(${kind})`, ask(format)]));
+  /** Each format's `entry`, by the name a difference states it under, told to the tally. */
+  const each = <T>(
+    entry: string,
+    ask: (format: EpochSecondsFormat) => () => T,
+  ): Record<string, () => T> =>
+    Object.fromEntries(
+      formats.map(([of, format]) => [
+        `${of}.${entry}(${kind})`,
+        () => {
+          noteAsked(`${entry}(${kind})`);
+          return ask(format)();
+        },
+      ]),
+    );
   const syntax = (thrown: unknown): SyntaxRefusal | undefined => {
     const refused = syntaxOf(thrown);
     return refused === undefined
@@ -340,12 +371,16 @@ function questions(c: HubCase, given: Given): readonly Question<unknown>[] {
   };
   const byCaller: Question<number> = {
     raising: {
-      [`a caller's refusal.readValue(${kind})`]: () =>
-        caller.readValue(text, (read) => read, from, to),
+      [`a caller's refusal.readValue(${kind})`]: () => {
+        noteAsked(`readValue(${kind})`);
+        return caller.readValue(text, (read) => read, from, to);
+      },
     },
     optional: {
-      [`a caller's refusal.tryReadValue(${kind})`]: () =>
-        caller.tryReadValue(text, (read) => read, from, to),
+      [`a caller's refusal.tryReadValue(${kind})`]: () => {
+        noteAsked(`tryReadValue(${kind})`);
+        return caller.tryReadValue(text, (read) => read, from, to);
+      },
     },
     syntax,
     constraint: constraintOf,
@@ -406,7 +441,9 @@ function judgeWriteString(c: HubCase): string[] {
   if (input === undefined) return [];
   const out: string[] = [];
   for (const [name, format] of formatsOf(c)) {
+    noteAsked('writeString');
     const outcome: Outcome<string> = outcomeOf((): string => format.writeString(input));
+    noteAsked('isWritableString');
     const writable = format.isWritableString(input);
     if (c.refused === undefined) {
       if (!('value' in outcome) || outcome.value !== input) {
@@ -451,8 +488,9 @@ function judgeDateTime(c: HubCase): string[] {
   const held = accepted(c);
   const dateTime = held?.date_time;
   if (held === undefined || typeof dateTime !== 'string') return [];
+  noteAsked('epochSecondsDateTime');
   const converted = outcomeOf(() =>
-    STANDARD_DATE_TIME_FORMAT.write(epochSecondsDateTime(integer(held.seconds, 'seconds'))),
+    STANDARD_DATE_TIME_FORMAT.write(convert(integer(held.seconds, 'seconds'))),
   );
   return 'value' in converted && converted.value === dateTime
     ? []
@@ -505,8 +543,10 @@ function judgeConstraint(c: HubCase, format: Format): string[] {
   if (refused === undefined || constraint === undefined || !BOUNDS.includes(constraint)) return [];
   const text = c.input ?? c.octets;
   if (text === undefined) return [];
+  noteAsked('read again');
   const read = make(optionsOf(c.options, false)).tryRead(text);
   if (read === undefined) {
+    noteAsked('read again, nothing read');
     askedAgain();
     return [];
   }
@@ -537,6 +577,7 @@ function judgeValue(c: HubCase, value: Readonly<Record<string, Json>>, format: F
 export function judgeEpochSeconds(c: HubCase, format: Format): string[] {
   if (c.refused?.options === true) {
     const out: string[] = [];
+    noteAsked('optionViolations');
     const violations = outcomeOf(() => epochSecondsOptionViolations(optionsOf(c.options)));
     if ('thrown' in violations) {
       out.push(`epochSecondsOptionViolations threw ${describeThrown(violations.thrown)}`);
@@ -546,7 +587,12 @@ export function judgeEpochSeconds(c: HubCase, format: Format): string[] {
     out.push(
       ...judgeOptions(
         c,
-        { epochSecondsFormat: () => epochSecondsFormat(optionsOf(c.options)) },
+        {
+          epochSecondsFormat: () => {
+            noteAsked('factory');
+            return epochSecondsFormat(optionsOf(c.options));
+          },
+        },
         (thrown) => thrown instanceof RangeError,
       ),
     );
@@ -561,6 +607,7 @@ export function judgeEpochSeconds(c: HubCase, format: Format): string[] {
     return ['the case holds neither a text, octets nor a value'];
   }
   const out: string[] = [];
+  noteAsked('optionViolations');
   if (epochSecondsOptionViolations(optionsOf(c.options)).length > 0) {
     out.push('epochSecondsOptionViolations found one, and the case makes a format');
   }
@@ -573,5 +620,69 @@ export function judgeEpochSeconds(c: HubCase, format: Format): string[] {
     ...judgeWritten(c),
     ...judgeConstraint(c, format),
   );
+  return out;
+}
+
+/** The reads of a count, as the tally names them. */
+const READS = [
+  'read',
+  'tryRead',
+  'isValid',
+  'readValue',
+  'tryReadValue',
+  'readInstant',
+  'tryReadInstant',
+  'read, its text',
+  'tryRead, its text',
+  'readString',
+  'tryReadString',
+];
+
+/** The forms a count's text is given to a read in, as the tally names them. */
+function textForms(c: HubCase): readonly string[] {
+  if (c.input !== undefined) {
+    const string = ['string', 'a range of a string'];
+    return hasLoneSurrogate(c.input) ? string : [...string, 'UTF-8', 'a range of UTF-8'];
+  }
+  return c.octets === undefined ? [] : ['octets', 'a range of octets'];
+}
+
+/** The writes of a count with no fraction, and of its instant, as the tally names them. */
+function writesOf(fraction: boolean, again = ''): readonly string[] {
+  const instant = ['writeInstant', 'isWritableInstant'];
+  return (fraction ? instant : [...instant, 'write', 'isWritable']).map((w) => `${w}${again}`);
+}
+
+/**
+ * What the shape of a case of a count asks of the judge, each entry point as the tally names it,
+ * stated from the case and not from what the judge does: every read of every form of its text,
+ * `writeString` of a string, the date-time of a count accepted that states one, the writes of a
+ * count accepted that states `written`, and a count refused for a bound read again, whose value,
+ * where one is read, is written again; a value's writes, of the instant and, with no fraction, of
+ * the count; and of options refused, their violations and the factory. `asked` is what the judge
+ * asked, which says whether the count read again had a value.
+ */
+export function epochSecondsRequired(
+  c: HubCase,
+  asked: ReadonlyMap<string, number>,
+): readonly string[] {
+  if (c.refused?.options === true) return ['optionViolations', 'factory'];
+  const value = c.value;
+  if (value !== undefined) {
+    return isFields(value) ? writesOf(value.nanosecond !== 0) : [];
+  }
+  const out = ['optionViolations'];
+  for (const form of textForms(c)) out.push(...READS.map((read) => `${read}(${form})`));
+  if (c.input !== undefined) out.push('writeString', 'isWritableString');
+  const held = accepted(c);
+  if (held !== undefined && typeof held.date_time === 'string') out.push('epochSecondsDateTime');
+  if (held !== undefined && c.written !== undefined) out.push(...writesOf(false));
+  const constraint = c.refused?.constraint;
+  if (constraint !== undefined && BOUNDS.includes(constraint)) {
+    out.push('read again');
+    if (asked.has('read again') && !asked.has('read again, nothing read')) {
+      out.push(...writesOf(false, ' again'));
+    }
+  }
   return out;
 }

@@ -15,6 +15,12 @@
  * declaration skips is still the suite's fault where it breaches it. A JavaScript string holds a
  * lone surrogate, so a text written as an array of code points, wherever in a case it stands, is
  * read to the string of those code points and its case is asked.
+ *
+ * This copy reads version 3 of the case format, and is the first such copy: ltr8-datetime's hub is
+ * the first at version 3. A TypeScript port whose hub is still at version 2 keeps that version's
+ * copy, and the copies part until each hub moves, when its port takes this one whole. The tally of
+ * the entry points a judge asks ({@link noteAsked}, {@link unaskedFaults}, {@link Counts.asked}) is
+ * this copy's, and a port's runner states what each case's shape requires of it.
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -1096,6 +1102,12 @@ export type Differences = Readonly<Record<string, string>>;
 export interface Counts {
   readonly run: number;
   readonly skipped: Readonly<Record<string, number>>;
+  /**
+   * How many times over the suite the judge asked each entry point, as {@link noteAsked} names it,
+   * where the port's runner holds the figure: a question dropped from every case, or from some,
+   * changes it.
+   */
+  readonly asked?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -1138,6 +1150,7 @@ export function describeHubSuite(
     const met = new Set<string>();
     const lacked = new Map<string, number>();
     const marked = new Map<string, number>();
+    const totals = new Map<string, number>();
     let skipped = 0;
     for (const whole of suite.files) {
       const file = asked(whole, formats, declared, lacked, own, marked);
@@ -1145,7 +1158,12 @@ export function describeHubSuite(
       it(`${file.name}: ${String(file.cases.length)} cases`, () => {
         const counting: Judge = (c) => {
           run++;
-          return judge(c);
+          beginTally();
+          const out = judge(c);
+          for (const [entry, times] of tally().asked) {
+            totals.set(entry, (totals.get(entry) ?? 0) + times);
+          }
+          return out;
         };
         const failures = new Map(judgeFile(file, counting).map((f) => [f.id, f.differences]));
         const said = file.faults.map((f) => `fault of the suite: ${f.fault}`);
@@ -1183,7 +1201,16 @@ export function describeHubSuite(
       // whole.
       expect(judged, report).toBe(suite.files.length);
       expect(faults.map((f) => `${f.file}: ${f.fault}`)).toEqual([]);
-      expect({ run, skipped: Object.fromEntries(lacked) }, report).toEqual(counts);
+      expect({ run, skipped: Object.fromEntries(lacked) }, report).toEqual({
+        run: counts.run,
+        skipped: counts.skipped,
+      });
+      if (counts.asked !== undefined) {
+        const sorted = [...totals].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+        expect(Object.fromEntries(sorted), 'the entry points asked over the suite').toEqual(
+          counts.asked,
+        );
+      }
       expect(
         Object.keys(differences).filter((id) => !met.has(id)),
         'each listed difference names a case of the suite',
@@ -1300,26 +1327,55 @@ export interface ConstraintRefusal {
 export type CaseRefusal = SyntaxRefusal | ConstraintRefusal;
 
 /**
- * The comparisons of a case's `count` made since {@link beginTally}, and of the writes asked again
- * of a value read from a text refused for a constraint on the value, so that a judge can tell a
- * case whose count, or whose writes, no entry point was held to.
+ * The comparisons of a case's `count` made since {@link beginTally}, the writes asked again of a
+ * value read from a text refused for a constraint on the value, and each entry point the judge
+ * asked of the library, by the name {@link noteAsked} was told, so that a judge can tell a case
+ * whose count, whose writes or any of whose questions no entry point was held to.
  */
-const TALLY = { counts: 0, again: 0 };
+const TALLY = { counts: 0, again: 0, asked: new Map<string, number>() };
 
 /** Begins a case's tally. */
 export function beginTally(): void {
   TALLY.counts = 0;
   TALLY.again = 0;
+  TALLY.asked = new Map();
 }
 
 /** The tally since {@link beginTally}. */
-export function tally(): { readonly counts: number; readonly again: number } {
-  return { ...TALLY };
+export function tally(): {
+  readonly counts: number;
+  readonly again: number;
+  readonly asked: ReadonlyMap<string, number>;
+} {
+  return { counts: TALLY.counts, again: TALLY.again, asked: new Map(TALLY.asked) };
 }
 
 /** Tells the tally that a write was asked again, or that no read gave the value to ask it of. */
 export function askedAgain(): void {
   TALLY.again++;
+}
+
+/**
+ * Tells the tally that the judge asked `entry` of the library: an entry point by its name, and the
+ * form of the text it was given, `read(a range of UTF-8)`, but not the format it was asked of, so
+ * that each format a case is asked of counts once more.
+ */
+export function noteAsked(entry: string): void {
+  TALLY.asked.set(entry, (TALLY.asked.get(entry) ?? 0) + 1);
+}
+
+/**
+ * The judge's faults of a case of which it asked none of an entry point of `required`, what the
+ * case's shape asks of every port: each is the judge's, since a question it never asks is one no
+ * port can fail.
+ */
+export function unaskedFaults(
+  required: readonly string[],
+  asked: ReadonlyMap<string, number>,
+): string[] {
+  return required
+    .filter((entry) => !asked.has(entry))
+    .map((entry) => `fault of the judge: it asked no ${entry}`);
 }
 
 /** Whether a port's count is other than a case's, the comparison counted. */
@@ -1640,6 +1696,8 @@ export class WriteJudge {
 
   private asking(name: string): void {
     this.asked.push(name);
+    const entry = name.slice(name.lastIndexOf('.') + 1);
+    noteAsked(this.again ? `${entry} again` : entry);
     if (this.again) askedAgain();
   }
 

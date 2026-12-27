@@ -13,6 +13,7 @@ import {
   DurationConstraintError,
   durationFormat,
   EpochSecondsConstraintError,
+  epochSecondsDateTime,
   epochSecondsFormat,
   durationOptionViolations,
   PeriodConstraintError,
@@ -30,6 +31,7 @@ import {
   timeOptionViolations,
   type DateTimeLimit,
   type Duration,
+  type EpochSecondsFormat,
   type OffsetDateTime,
   type OffsetTime,
   type Period,
@@ -41,6 +43,7 @@ import { Answered, ANSWERING, brokenLength, lengthBounds, writeAnswerOf } from '
 import {
   askedAgain,
   beginTally,
+  noteAsked,
   codePointIndex,
   type ConstraintRefusal,
   constraintDiffers,
@@ -65,11 +68,17 @@ import {
   suiteTable,
   type SyntaxRefusal,
   tally,
+  unaskedFaults,
   withoutConstraints,
   type WriteAnswer,
   WriteJudge,
 } from './suite.js';
-import { judgeEpochSeconds, withPlantedFormats } from './epochSeconds.js';
+import {
+  epochSecondsRequired,
+  judgeEpochSeconds,
+  withPlantedConversion,
+  withPlantedFormats,
+} from './epochSeconds.js';
 
 /**
  * ltr8-datetime's stated cases, each asked of every format's entry points: the reads of a value,
@@ -906,8 +915,17 @@ function questions<V, F extends AnyFormat<V>>(
 ): readonly Question<unknown>[] {
   const { text: read, from, to, kind } = given;
   const formats = formatsOf(c, kit);
-  const each = <T>(entry: string, ask: (format: F) => T): Record<string, T> =>
-    Object.fromEntries(formats.map(([of, format]) => [`${of}.${entry}(${kind})`, ask(format)]));
+  /** Each format's `entry`, by the name a difference states it under, told to the tally. */
+  const each = <T>(entry: string, ask: (format: F) => () => T): Record<string, () => T> =>
+    Object.fromEntries(
+      formats.map(([of, format]) => [
+        `${of}.${entry}(${kind})`,
+        () => {
+          noteAsked(`${entry}(${kind})`);
+          return ask(format)();
+        },
+      ]),
+    );
   const syntax = (thrown: unknown): SyntaxRefusal | undefined => {
     const refused = kit.syntax(thrown);
     return refused === undefined
@@ -940,14 +958,24 @@ function questions<V, F extends AnyFormat<V>>(
   const others = (first === undefined ? [] : kit.others(first[1])).map(
     ({ name }, at): Question<Json> => {
       const reads = formats.map(([of, format]) => [of, kit.others(format)[at]] as const);
+      const tryName = `tryR${name.slice(1)}`;
       return {
         raising: Object.fromEntries(
-          reads.map(([of, other]) => [`${of}.${name}(${kind})`, () => other?.read(read, from, to)]),
+          reads.map(([of, other]) => [
+            `${of}.${name}(${kind})`,
+            () => {
+              noteAsked(`${name}(${kind})`);
+              return other?.read(read, from, to);
+            },
+          ]),
         ) as Record<string, () => Json>,
         optional: Object.fromEntries(
           reads.map(([of, other]) => [
-            `${of}.tryR${name.slice(1)}(${kind})`,
-            () => other?.tryRead(read, from, to),
+            `${of}.${tryName}(${kind})`,
+            () => {
+              noteAsked(`${tryName}(${kind})`);
+              return other?.tryRead(read, from, to);
+            },
           ]),
         ),
         syntax,
@@ -978,7 +1006,9 @@ function judgeWriteString<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>)
   if (input === undefined) return [];
   const out: string[] = [];
   for (const [name, format] of formatsOf(c, kit)) {
+    noteAsked('writeString');
     const outcome = outcomeOf((): string => format.writeString(input));
+    noteAsked('isWritableString');
     const writable = format.isWritableString(input);
     if (c.refused === undefined) {
       if (!('value' in outcome) || outcome.value !== input) {
@@ -1094,6 +1124,7 @@ function judgeWritten<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): st
     );
     judgeWrites(kit, writersOf(c, kit, options), read.value, fields, { text: written }, out);
   }
+  noteAsked('read back');
   const back = outcomeOf(() => kit.make(options ?? {}).read(written));
   if (!('value' in back) || jsonDiffers(kit.fields(back.value), fields) !== undefined) {
     out.push(`the text written was read back as ${answerOf(back)}`);
@@ -1106,7 +1137,10 @@ function judgeWritten<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): st
  * those that name a constraint on a value, and that value is written by every writer of all the
  * case's options, each refused for the case's constraint, or for a length the case sets that the
  * text the write would write breaks, whose count is not compared, since the case states no text
- * written. A length is a constraint on the text, and asks no value.
+ * written. A length is a constraint on the text, and asks no value. This is the contract's
+ * "Refused, with a constraint", and not its spelling out of bounds, which is of a text accepted:
+ * `choice-length-limit.duration.first.3` and `.period.first.3` are refused for `max`, and the value
+ * each reads again, written under all its options, is refused for the `min_length` it sets.
  */
 function judgeConstraint<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): string[] {
   const constraint = c.refused?.constraint;
@@ -1120,8 +1154,10 @@ function judgeConstraint<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>):
   ) {
     return [];
   }
+  noteAsked('read again');
   const read = outcomeOf(() => kit.make(withoutConstraints(c, format).options ?? {}).read(text));
   if (!('value' in read)) {
+    noteAsked('read again, nothing read');
     askedAgain();
     return [];
   }
@@ -1145,6 +1181,7 @@ function judgeConstraint<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>):
 function judgeWith<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): string[] {
   if (c.refused?.options === true) {
     const out: string[] = [];
+    noteAsked('optionViolations');
     const violations = outcomeOf(() => kit.optionViolations(c.options ?? {}));
     if ('thrown' in violations) {
       out.push(`${kit.name}OptionViolations threw ${describeThrown(violations.thrown)}`);
@@ -1154,7 +1191,12 @@ function judgeWith<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): strin
     out.push(
       ...judgeOptions(
         c,
-        { [`${kit.name}Format`]: () => kit.make(c.options ?? {}) },
+        {
+          [`${kit.name}Format`]: () => {
+            noteAsked('factory');
+            return kit.make(c.options ?? {});
+          },
+        },
         (thrown) => thrown instanceof RangeError,
       ),
     );
@@ -1171,6 +1213,7 @@ function judgeWith<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): strin
     return ['the case holds neither a text, octets nor a value'];
   }
   const out: string[] = [];
+  noteAsked('optionViolations');
   if (kit.optionViolations(c.options ?? {}).length > 0) {
     out.push(`${kit.name}OptionViolations found one, and the case makes a format`);
   }
@@ -1181,10 +1224,76 @@ function judgeWith<V, F extends AnyFormat<V>>(c: HubCase, kit: Kit<V, F>): strin
   return out;
 }
 
+/** The reads each format of the five has of a text, as the tally names them. */
+const READS: Readonly<Record<string, readonly string[]>> = (() => {
+  const all = ['read', 'tryRead', 'isValid', 'readString', 'tryReadString'];
+  const value = [...all, 'readValue', 'tryReadValue'];
+  return {
+    date: value,
+    time: value,
+    'date-time': [...value, 'readInstant', 'tryReadInstant'],
+    duration: [...value, 'readNanoseconds', 'tryReadNanoseconds'],
+    period: [...value, 'readMonths', 'tryReadMonths'],
+  };
+})();
+
+/** The writes and checks of a value, as the tally names them. */
+const WRITES = ['write', 'writeParts', 'isWritable', 'isWritableParts'];
+
+/**
+ * The forms a case's text is given to a read in, as the tally names them: a string, whole and in a
+ * range, and its UTF-8, whole, as a view and in a range, where it has UTF-8; or octets, the same.
+ */
+function textForms(c: HubCase): readonly string[] {
+  if (c.input !== undefined) {
+    const string = ['string', 'a range of a string'];
+    return hasLoneSurrogate(c.input)
+      ? string
+      : [...string, 'UTF-8', 'a view of UTF-8', 'a range of UTF-8'];
+  }
+  return c.octets === undefined ? [] : ['octets', 'a view of octets', 'a range of octets'];
+}
+
+/**
+ * What the shape of a case of the five formats asks of the judge, each entry point as the tally
+ * names it, stated from the case alone and not from what the judge does: every read of every form
+ * of its text, `writeString` of a string, the writes of the value read where it states `written`
+ * and its read back, and the writes asked again of a text refused for a constraint on the value; a
+ * value's writes; and of options refused, their violations and the factory.
+ */
+function requiredOf(c: HubCase): readonly string[] {
+  if (c.refused?.options === true) return ['optionViolations', 'factory'];
+  if (c.value !== undefined) return WRITES;
+  const reads = READS[c.format] ?? [];
+  const out = ['optionViolations'];
+  for (const form of textForms(c)) out.push(...reads.map((read) => `${read}(${form})`));
+  if (c.input !== undefined) out.push('writeString', 'isWritableString');
+  if (c.refused === undefined && c.written !== undefined) out.push(...WRITES, 'read back');
+  const constraint = c.refused?.constraint;
+  if (
+    constraint !== undefined &&
+    FORMATS[c.format]?.textConstraints?.includes(constraint) !== true
+  ) {
+    out.push('read again');
+  }
+  return out;
+}
+
+/**
+ * What a case asks of the judge once it has judged it: a text refused for a constraint on the
+ * value, read again to a value, asks that value's writes again.
+ */
+function requiredAfter(c: HubCase, asked: ReadonlyMap<string, number>): readonly string[] {
+  return asked.has('read again') && !asked.has('read again, nothing read')
+    ? WRITES.map((write) => `${write} again`)
+    : [];
+}
+
 /**
  * A case's judgement with the judge's own faults added: a refusal that states a count whose count
- * no entry point compared, and a text refused for a constraint on the value of which nothing was
- * written again, nor found unread again.
+ * no entry point compared, a text refused for a constraint on the value of which nothing was
+ * written again, nor found unread again, and an entry point the case's shape asks that the judge
+ * never asked.
  */
 function judge(c: HubCase): string[] {
   return guarded(c, judgeFormat);
@@ -1207,6 +1316,11 @@ function guarded(c: HubCase, judgeCase: (c: HubCase) => readonly string[]): stri
   if (again && counted.again === 0) {
     out.push(`fault of the judge: it wrote nothing again of a text refused for ${constraint}`);
   }
+  const required =
+    c.format === 'epoch-seconds'
+      ? epochSecondsRequired(c, counted.asked)
+      : [...requiredOf(c), ...requiredAfter(c, counted.asked)];
+  out.push(...unaskedFaults(required, counted.asked));
   return out;
 }
 
@@ -1229,8 +1343,152 @@ function judgeFormat(c: HubCase): string[] {
   }
 }
 
+/**
+ * How many times over the suite at the pin the judge asks each entry point, as the tally names it,
+ * every format a case is asked of counted: a question dropped from some cases, a form of the text
+ * or a format left out, changes a figure. It changes with the pin.
+ */
+const ASKED: Readonly<Record<string, number>> = {
+  epochSecondsDateTime: 31,
+  factory: 98,
+  'isValid(UTF-8)': 9560,
+  'isValid(a range of UTF-8)': 9560,
+  'isValid(a range of a string)': 9600,
+  'isValid(a range of octets)': 988,
+  'isValid(a view of UTF-8)': 7701,
+  'isValid(a view of octets)': 950,
+  'isValid(octets)': 988,
+  'isValid(string)': 9600,
+  isWritable: 5495,
+  'isWritable again': 1278,
+  isWritableInstant: 1122,
+  'isWritableInstant again': 314,
+  isWritableParts: 4422,
+  'isWritableParts again': 964,
+  isWritableString: 9600,
+  optionViolations: 6620,
+  'read again': 772,
+  'read again, nothing read': 136,
+  'read back': 1565,
+  'read(UTF-8)': 9560,
+  'read(a range of UTF-8)': 9560,
+  'read(a range of a string)': 9600,
+  'read(a range of octets)': 988,
+  'read(a view of UTF-8)': 7701,
+  'read(a view of octets)': 950,
+  'read(octets)': 988,
+  'read(string)': 9600,
+  'read, its text(UTF-8)': 1859,
+  'read, its text(a range of UTF-8)': 1859,
+  'read, its text(a range of a string)': 1871,
+  'read, its text(a range of octets)': 38,
+  'read, its text(octets)': 38,
+  'read, its text(string)': 1871,
+  'readInstant(UTF-8)': 3503,
+  'readInstant(a range of UTF-8)': 3503,
+  'readInstant(a range of a string)': 3515,
+  'readInstant(a range of octets)': 232,
+  'readInstant(a view of UTF-8)': 1644,
+  'readInstant(a view of octets)': 194,
+  'readInstant(octets)': 232,
+  'readInstant(string)': 3515,
+  'readMonths(UTF-8)': 815,
+  'readMonths(a range of UTF-8)': 815,
+  'readMonths(a range of a string)': 829,
+  'readMonths(a range of octets)': 144,
+  'readMonths(a view of UTF-8)': 815,
+  'readMonths(a view of octets)': 144,
+  'readMonths(octets)': 144,
+  'readMonths(string)': 829,
+  'readNanoseconds(UTF-8)': 1528,
+  'readNanoseconds(a range of UTF-8)': 1528,
+  'readNanoseconds(a range of a string)': 1542,
+  'readNanoseconds(a range of octets)': 234,
+  'readNanoseconds(a view of UTF-8)': 1528,
+  'readNanoseconds(a view of octets)': 234,
+  'readNanoseconds(octets)': 234,
+  'readNanoseconds(string)': 1542,
+  'readString(UTF-8)': 9560,
+  'readString(a range of UTF-8)': 9560,
+  'readString(a range of a string)': 9600,
+  'readString(a range of octets)': 988,
+  'readString(a view of UTF-8)': 7701,
+  'readString(a view of octets)': 950,
+  'readString(octets)': 988,
+  'readString(string)': 9600,
+  'readValue(UTF-8)': 9053,
+  'readValue(a range of UTF-8)': 9053,
+  'readValue(a range of a string)': 9088,
+  'readValue(a range of octets)': 973,
+  'readValue(a view of UTF-8)': 7701,
+  'readValue(a view of octets)': 950,
+  'readValue(octets)': 973,
+  'readValue(string)': 9088,
+  'tryRead(UTF-8)': 9560,
+  'tryRead(a range of UTF-8)': 9560,
+  'tryRead(a range of a string)': 9600,
+  'tryRead(a range of octets)': 988,
+  'tryRead(a view of UTF-8)': 7701,
+  'tryRead(a view of octets)': 950,
+  'tryRead(octets)': 988,
+  'tryRead(string)': 9600,
+  'tryRead, its text(UTF-8)': 1859,
+  'tryRead, its text(a range of UTF-8)': 1859,
+  'tryRead, its text(a range of a string)': 1871,
+  'tryRead, its text(a range of octets)': 38,
+  'tryRead, its text(octets)': 38,
+  'tryRead, its text(string)': 1871,
+  'tryReadInstant(UTF-8)': 3503,
+  'tryReadInstant(a range of UTF-8)': 3503,
+  'tryReadInstant(a range of a string)': 3515,
+  'tryReadInstant(a range of octets)': 232,
+  'tryReadInstant(a view of UTF-8)': 1644,
+  'tryReadInstant(a view of octets)': 194,
+  'tryReadInstant(octets)': 232,
+  'tryReadInstant(string)': 3515,
+  'tryReadMonths(UTF-8)': 815,
+  'tryReadMonths(a range of UTF-8)': 815,
+  'tryReadMonths(a range of a string)': 829,
+  'tryReadMonths(a range of octets)': 144,
+  'tryReadMonths(a view of UTF-8)': 815,
+  'tryReadMonths(a view of octets)': 144,
+  'tryReadMonths(octets)': 144,
+  'tryReadMonths(string)': 829,
+  'tryReadNanoseconds(UTF-8)': 1528,
+  'tryReadNanoseconds(a range of UTF-8)': 1528,
+  'tryReadNanoseconds(a range of a string)': 1542,
+  'tryReadNanoseconds(a range of octets)': 234,
+  'tryReadNanoseconds(a view of UTF-8)': 1528,
+  'tryReadNanoseconds(a view of octets)': 234,
+  'tryReadNanoseconds(octets)': 234,
+  'tryReadNanoseconds(string)': 1542,
+  'tryReadString(UTF-8)': 9560,
+  'tryReadString(a range of UTF-8)': 9560,
+  'tryReadString(a range of a string)': 9600,
+  'tryReadString(a range of octets)': 988,
+  'tryReadString(a view of UTF-8)': 7701,
+  'tryReadString(a view of octets)': 950,
+  'tryReadString(octets)': 988,
+  'tryReadString(string)': 9600,
+  'tryReadValue(UTF-8)': 9053,
+  'tryReadValue(a range of UTF-8)': 9053,
+  'tryReadValue(a range of a string)': 9088,
+  'tryReadValue(a range of octets)': 973,
+  'tryReadValue(a view of UTF-8)': 7701,
+  'tryReadValue(a view of octets)': 950,
+  'tryReadValue(octets)': 973,
+  'tryReadValue(string)': 9088,
+  write: 5495,
+  'write again': 1278,
+  writeInstant: 1122,
+  'writeInstant again': 314,
+  writeParts: 4422,
+  'writeParts again': 964,
+  writeString: 9600,
+};
+
 /** What the suite comes to at the pinned commit. It changes with the pin. */
-const COUNTS: Counts = { run: 6932, skipped: {} };
+const COUNTS: Counts = { run: 6932, skipped: {}, asked: ASKED };
 
 describeHubSuite('ltr8-datetime', FORMATS, judge, COUNTS, {}, {}, OWN);
 
@@ -1530,7 +1788,7 @@ describe('the judge, given a format with an answer planted', () => {
       options: { max_length: 2 },
       refused: { constraint: 'max_length', count: 3 },
     };
-    expect(guarded(counted, () => [])).toEqual(['fault of the judge: it compared no count']);
+    expect(guarded(counted, () => [])).toContain('fault of the judge: it compared no count');
     const bounded: HubCase = {
       id: 't.2',
       format: 'duration',
@@ -1538,9 +1796,252 @@ describe('the judge, given a format with an answer planted', () => {
       options: { max: 'PT1H' },
       refused: { constraint: 'max' },
     };
-    expect(guarded(bounded, () => [])).toEqual([
+    expect(guarded(bounded, () => [])).toContain(
       'fault of the judge: it wrote nothing again of a text refused for max',
-    ]);
+    );
     expect(guarded(bounded, (c) => judgeWith(c, DURATION))).toEqual([]);
   });
+
+  it("faults a judge that asks less than the case's shape requires, entry point by entry point", () => {
+    const c: HubCase = {
+      id: 't.3',
+      format: 'duration',
+      input: 'P1D',
+      accepted: { nanoseconds: '86400000000000' },
+      written: 'PT24H',
+    };
+    expect(guarded(c, (o) => judgeWith(o, DURATION))).toEqual([]);
+    const forms = ['string', 'a range of a string', 'UTF-8', 'a view of UTF-8', 'a range of UTF-8'];
+    const reads = [
+      'read',
+      'tryRead',
+      'isValid',
+      'readString',
+      'tryReadString',
+      'readValue',
+      'tryReadValue',
+      'readNanoseconds',
+      'tryReadNanoseconds',
+    ];
+    const required = [
+      'optionViolations',
+      ...forms.flatMap((form) => reads.map((read) => `${read}(${form})`)),
+      'writeString',
+      'isWritableString',
+      'write',
+      'writeParts',
+      'isWritable',
+      'isWritableParts',
+      'read back',
+    ];
+    expect(guarded(c, () => [])).toEqual(
+      required.map((entry) => `fault of the judge: it asked no ${entry}`),
+    );
+    // A judge that asks all but one entry point of one form is faulted for that one alone.
+    const leaving = (left: string) => (o: HubCase) => {
+      const out = judgeWith(o, DURATION);
+      beginTally();
+      for (const entry of required) if (entry !== left) noteAsked(entry);
+      return out;
+    };
+    expect(guarded(c, leaving('readNanoseconds(a view of UTF-8)'))).toEqual([
+      'fault of the judge: it asked no readNanoseconds(a view of UTF-8)',
+    ]);
+    const refused: HubCase = {
+      id: 't.4',
+      format: 'epoch-seconds',
+      input: '9',
+      options: { max: 5 },
+      refused: { constraint: 'max' },
+    };
+    expect(guarded(refused, (o) => judgeEpochSeconds(o, EPOCH_SECONDS))).toEqual([]);
+    expect(guarded(refused, () => [])).toContain('fault of the judge: it asked no read again');
+    const value: HubCase = {
+      id: 't.5',
+      format: 'epoch-seconds',
+      value: { seconds: 5, nanosecond: 0 },
+      written: '5',
+    };
+    expect(guarded(value, () => [])).toEqual(
+      ['writeInstant', 'isWritableInstant', 'write', 'isWritable'].map(
+        (entry) => `fault of the judge: it asked no ${entry}`,
+      ),
+    );
+  });
+
+  /** The first case of a duration or a count of `kind`, with a judgement of no difference. */
+  const ofKind = (format: string, fits: (c: HubCase) => boolean): HubCase => {
+    const c = first((o) => o.format === format && fits(o));
+    expect(judge(c)).toEqual([]);
+    return c;
+  };
+  const refused = (c: HubCase) => c.refused?.reason !== undefined && c.input !== undefined;
+  const acceptedText = (c: HubCase) =>
+    c.input !== undefined && c.refused === undefined && c.written !== undefined;
+  /** A duration's spelling out of bounds: a `written` that a length of the case breaks. */
+  const outOfBounds = (c: HubCase) =>
+    acceptedText(c) && brokenLength(c.options, c.written ?? '') !== undefined;
+  /** The judgement of a count's case with `planted` in each format of its options. */
+  const plantedCount = (
+    c: HubCase,
+    planted: (format: EpochSecondsFormat) => Partial<EpochSecondsFormat>,
+  ): string[] =>
+    withPlantedFormats(
+      (options) => {
+        const made = epochSecondsFormat(options);
+        return { ...made, ...planted(made) };
+      },
+      () => judgeEpochSeconds(c, EPOCH_SECONDS),
+    );
+
+  it.skipIf(!('directory' in SUITE))(
+    'sees a quiet read that answers a value of a text refused, and a check of either verdict',
+    () => {
+      const c = ofKind('duration', refused);
+      const ok = ofKind('duration', acceptedText);
+      const value = DURATION.standard.read('PT1S');
+      expect(
+        judgeWith(
+          c,
+          plantedDuration(() => ({ tryRead: () => value })),
+        ),
+      ).not.toEqual([]);
+      expect(
+        judgeWith(
+          c,
+          plantedDuration(() => ({ isValid: () => true })),
+        ),
+      ).not.toEqual([]);
+      expect(
+        judgeWith(
+          ok,
+          plantedDuration(() => ({ isValid: () => false })),
+        ),
+      ).not.toEqual([]);
+      const count = ofKind('epoch-seconds', refused);
+      const counted = ofKind('epoch-seconds', acceptedText);
+      expect(plantedCount(count, () => ({ tryRead: () => 5 }))).not.toEqual([]);
+      expect(plantedCount(count, () => ({ isValid: () => true }))).not.toEqual([]);
+      expect(plantedCount(counted, () => ({ isValid: () => false }))).not.toEqual([]);
+    },
+  );
+
+  it.skipIf(!('directory' in SUITE))(
+    'sees a spelling out of bounds refused with another count, or with another bound',
+    () => {
+      const c = ofKind('duration', outOfBounds);
+      const broken = brokenLength(c.options, c.written ?? '');
+      if (broken === undefined) throw new Error('no length is broken');
+      const constraint = broken.name === 'min_length' ? 'MIN_LENGTH' : 'MAX_LENGTH';
+      // Refused where the format holds the length broken, as the library refuses: a writer of the
+      // case's options but that length writes the text.
+      const holds = (made: { readonly options: { minLength: number; maxLength: number } }) =>
+        (constraint === 'MIN_LENGTH' ? made.options.minLength : made.options.maxLength) ===
+        broken.bound;
+      const refusing = (bound: number, count: number) =>
+        plantedDuration((made) => ({
+          write: (value) => {
+            if (!holds(made)) return made.write(value);
+            throw new DurationConstraintError(constraint, 'planted', bound, count);
+          },
+        }));
+      expect(judgeWith(c, refusing(broken.bound, broken.count))).toEqual([]);
+      expect(judgeWith(c, refusing(broken.bound, broken.count + 1))).not.toEqual([]);
+      expect(judgeWith(c, refusing(broken.bound + 1, broken.count))).not.toEqual([]);
+      const count = ofKind('epoch-seconds', outOfBounds);
+      const cut = brokenLength(count.options, count.written ?? '');
+      if (cut === undefined) throw new Error('no length is broken');
+      const named = cut.name === 'min_length' ? 'MIN_LENGTH' : 'MAX_LENGTH';
+      const refusingCount = (bound: number, figure: number) =>
+        plantedCount(count, (made) => ({
+          writeInstant: (instant) => {
+            const held = named === 'MIN_LENGTH' ? made.options.minLength : made.options.maxLength;
+            if (held !== cut.bound) return made.writeInstant(instant);
+            throw new EpochSecondsConstraintError(named, 'planted', bound, figure);
+          },
+        }));
+      expect(refusingCount(cut.bound, cut.count)).toEqual([]);
+      expect(refusingCount(cut.bound, cut.count + 1)).not.toEqual([]);
+      expect(refusingCount(cut.bound + 1, cut.count)).not.toEqual([]);
+    },
+  );
+
+  it.skipIf(!('directory' in SUITE))(
+    'sees a wrong answer in each entry point alone: a write by parts, a check, each read',
+    () => {
+      const c = ofKind('duration', (o) => acceptedText(o) && !outOfBounds(o));
+      const planted: Readonly<Record<string, Partial<DurationFormatOf>>> = {
+        writeParts: { writeParts: () => 'PT0.5S' },
+        isWritable: { isWritable: () => false },
+        readString: { readString: () => 'PT0.5S' },
+        readNanoseconds: { readNanoseconds: () => 1n },
+        tryReadNanoseconds: { tryReadNanoseconds: () => 1n },
+      };
+      for (const [entry, answer] of Object.entries(planted)) {
+        expect(
+          judgeWith(
+            c,
+            plantedDuration(() => answer),
+          ),
+          entry,
+        ).not.toEqual([]);
+      }
+    },
+  );
+
+  it.skipIf(!('directory' in SUITE))(
+    'sees a wrong answer of one form of the text alone: octets, a view and a range',
+    () => {
+      const c = ofKind('duration', (o) => acceptedText(o) && !outOfBounds(o));
+      const wrong = DURATION.standard.read('PT0.5S');
+      const forms: Readonly<Record<string, (text: string | Uint8Array, from?: number) => boolean>> =
+        {
+          octets: (text) => typeof text !== 'string',
+          'a view': (text, from) =>
+            typeof text !== 'string' && text.byteOffset > 0 && from === undefined,
+          'a range': (_text, from) => from !== undefined,
+        };
+      for (const [form, fits] of Object.entries(forms)) {
+        const planted = plantedDuration((made) => ({
+          read: (text, from, to) => (fits(text, from) ? wrong : made.read(text, from, to)),
+        }));
+        expect(judgeWith(c, planted), form).not.toEqual([]);
+      }
+      const count = ofKind('epoch-seconds', (o) => acceptedText(o) && !outOfBounds(o));
+      const ranged = plantedCount(count, (made) => ({
+        readInstant: (text, from, to) =>
+          from === undefined ? made.readInstant(text, from, to) : made.readInstant('1'),
+      }));
+      expect(ranged).not.toEqual([]);
+      const octets = plantedCount(count, (made) => ({
+        readString: (text, from, to) =>
+          typeof text === 'string' ? made.readString(text, from, to) : '1',
+      }));
+      expect(octets).not.toEqual([]);
+    },
+  );
+
+  it.skipIf(!('directory' in SUITE))(
+    "sees a count's wrong date-time, and a wrong write of the count beside a right instant",
+    () => {
+      const c = ofKind(
+        'epoch-seconds',
+        (o) =>
+          isFields(o.accepted ?? 0) &&
+          typeof (o.accepted as Readonly<Record<string, Json>>).date_time === 'string',
+      );
+      const converted = withPlantedConversion(
+        (seconds) => epochSecondsDateTime(seconds + 1),
+        () => judgeEpochSeconds(c, EPOCH_SECONDS),
+      );
+      expect(converted).not.toEqual([]);
+      const counted = ofKind('epoch-seconds', (o) => acceptedText(o) && !outOfBounds(o));
+      const written = plantedCount(counted, (made) => ({
+        write: (seconds) => `${made.write(seconds)}0`,
+      }));
+      expect(written).not.toEqual([]);
+      const checked = plantedCount(counted, () => ({ isWritable: () => false }));
+      expect(checked).not.toEqual([]);
+    },
+  );
 });

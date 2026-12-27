@@ -251,7 +251,14 @@ Each is easy to break silently; the test that holds it is named.
 - **A check never throws for the value it is given, but what the caller's own code throws**:
   `isWritable` and its like answer `false` for what is no value, no parts or no string, where the
   write of the same throws a `TypeError`, and catch nothing. A check and a write read each field
-  once, into a copy, and judge and spell the copy alone (`format.test.ts`).
+  once, into a copy, and judge and spell the copy alone (`format.test.ts`). No file of `src/`
+  holds a `try`: ESLint's `no-restricted-syntax` refuses one there.
+- **A factory reads each option once into a copy, and a refusal's methods once where the format
+  is made**: a getter answering two values builds the format of the first or refuses it, and a
+  method reassigned after build changes nothing (`options-once.test.ts`, `refusal-once.test.ts`).
+- **Octets are read through the host's own accessors, and by index**: no `subarray`, spread,
+  species, own property or iterator of the caller's is reached, and a detached view or one out of
+  its buffer is zero octets (`host-octets.test.ts`).
 - **Options no format can be made with are every violation, in the order a format judges them**, and
   the first is what the factory throws (`parser.test.ts`, `span-parser.test.ts`).
 - **A refusal holds nothing of the input**, and is safe to log: no message, field or cause of a

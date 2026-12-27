@@ -40,6 +40,8 @@ import {
   refusal,
   requireNone,
   requireOptions,
+  heldBounds,
+  heldValue,
   resolvedBounds,
   type Bounds,
   type Kind,
@@ -287,6 +289,7 @@ const DURATION: Kind<Duration> = {
   order: (a, b) => (a.nanoseconds < b.nanoseconds ? -1 : a.nanoseconds > b.nanoseconds ? 1 : 0),
   text: (duration) => writeDuration(duration.nanoseconds),
   copy: (duration) => Object.freeze({ nanoseconds: duration.nanoseconds }),
+  fields: ['nanoseconds'],
 };
 
 function scanned(text: string): object {
@@ -406,8 +409,28 @@ type DurationFault =
 type DurationOptionName =
   keyof LengthOptions | keyof Bounds<Duration> | 'fractionDigits' | 'multipleOf';
 
-function violationsOf(options: DurationFormatOptions): OptionViolation<DurationOptionName>[] {
+/** The options of a format but its refusals. */
+type HeldDurationOptions = Omit<DurationFormatOptions, 'readRefusal' | 'writeRefusal'>;
+
+/**
+ * The options of a duration format but its refusals, each read once and held, so that what is
+ * judged is what is kept.
+ */
+function heldOptions(options: DurationFormatOptions): HeldDurationOptions {
   requireOptions(options);
+  const { minLength, maxLength } = options;
+  const bounds = heldBounds(options, DURATION);
+  const { fractionDigits, multipleOf } = options;
+  return {
+    ...(minLength === undefined ? {} : { minLength }),
+    ...(maxLength === undefined ? {} : { maxLength }),
+    ...bounds,
+    ...(fractionDigits === undefined ? {} : { fractionDigits }),
+    ...(multipleOf === undefined ? {} : { multipleOf: heldValue(multipleOf, DURATION) }),
+  };
+}
+
+function violationsOf(options: HeldDurationOptions): OptionViolation<DurationOptionName>[] {
   const step = options.multipleOf;
   const stepFault = step === undefined ? undefined : durationFault(step, 'multipleOf');
   // Judged first, though listed last, so that a bound of another type is a TypeError before any
@@ -451,7 +474,7 @@ function violationsOf(options: DurationFormatOptions): OptionViolation<DurationO
 export function durationOptionViolations(
   options: DurationFormatOptions,
 ): readonly OptionViolation<DurationOptionName>[] {
-  return violationsOf(options).map((violation) => Object.freeze(violation));
+  return violationsOf(heldOptions(options)).map((violation) => Object.freeze(violation));
 }
 
 /**
@@ -481,16 +504,15 @@ function isSpelt(nanoseconds: bigint): boolean {
  *   object of its methods
  */
 export function durationFormat(options: DurationFormatOptions = {}): DurationFormat {
-  requireNone(violationsOf(options));
-  const lengths = settledLengths(options);
+  const held = heldOptions(options);
+  requireNone(violationsOf(held));
+  const lengths = settledLengths(held);
   const minLength = lengths.minLength ?? 0;
   const maxLength = lengths.maxLength;
-  const bounds = resolvedBounds(options, DURATION);
-  const fractionDigits =
-    options.fractionDigits === undefined ? undefined : options.fractionDigits + 0;
+  const bounds = resolvedBounds(held, DURATION);
+  const fractionDigits = held.fractionDigits === undefined ? undefined : held.fractionDigits + 0;
   const grid = BigInt(fractionStep(fractionDigits));
-  const multipleOf =
-    options.multipleOf === undefined ? undefined : DURATION.copy(options.multipleOf);
+  const multipleOf = held.multipleOf === undefined ? undefined : DURATION.copy(held.multipleOf);
   const readRefusal = settledRefusal(
     options.readRefusal,
     'readRefusal',
@@ -533,7 +555,7 @@ export function durationFormat(options: DurationFormatOptions = {}): DurationFor
   ): Duration | DurationFault | undefined => {
     const length = brokenLength(text, lengths);
     if (length !== undefined) {
-      return explain ? { length } : undefined;
+      return explain ? { length, count: codePointLength(text) } : undefined;
     }
     const read = scannerText(text);
     const duration = explain ? scanDuration(read, true) : scanDuration(read, false);
@@ -555,7 +577,7 @@ export function durationFormat(options: DurationFormatOptions = {}): DurationFor
           to,
           format,
           fault.length,
-          codePointLength(text, from, to),
+          fault.count,
           lengthBound(fault.length, lengths),
         );
       }

@@ -185,7 +185,12 @@ export interface Period {
  * where the host has `Temporal`. Both count from 1970-01-01T00:00:00Z, leap seconds not counted.
  */
 export interface EpochInstant {
-  /** Whole milliseconds, rounded towards the past: before 1970 it is negative. */
+  /**
+   * Whole milliseconds, rounded towards the past: before 1970 it is negative. Exact within
+   * ±(2^53 - 1) milliseconds, which holds the instant of every date-time; past them, which only a
+   * count of seconds past ±9,007,199,254,740 under bounds set so wide reaches, it is the nearest
+   * `number`, and `epochNanoseconds` is the exact figure.
+   */
   readonly epochMilliseconds: number;
   /** Nanoseconds, exactly. */
   readonly epochNanoseconds: bigint;
@@ -418,6 +423,21 @@ export function timeFault(value: OffsetTime, name: string): string | undefined {
       : undefined)
   );
 }
+
+/** The fields of a date, in the order a bound's are read. */
+export const DATE_FIELDS: readonly string[] = Object.freeze(['year', 'month', 'day']);
+
+/** The fields of a time, in the order a bound's are read. */
+export const TIME_FIELDS: readonly string[] = Object.freeze([
+  'hour',
+  'minute',
+  'second',
+  'millisecond',
+  'microsecond',
+  'nanosecond',
+  'offsetMinutes',
+  'unknownOffset',
+]);
 
 /** A copy of a time holding the fields of the type and no other. */
 export function timeCopy(time: OffsetTime): OffsetTime {

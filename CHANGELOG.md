@@ -42,6 +42,11 @@ What it gains:
   or no string, a `bigint` where a `number` belongs or the reverse, where the write of the same
   throws a `TypeError`. A check and a write read each field of a value once, and judge and spell
   that copy alone.
+- A factory reads each option, and each field of a bound, once into a copy, and judges, keeps and
+  states that copy; a refusal's methods are read once each where the format is made, and called
+  with the caller's object as `this`. Octets are read through the host's own accessors: a
+  `Uint8Array` of another realm is read, where 1.0.0 threw a `TypeError` for it, and a subclass's
+  iterator, `subarray` and species are never called, where 1.0.0 called them.
 - `DateReadRefusal`, `DateWriteRefusal` and their like, whose methods answer the error a refused
   read or write throws; `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's.
   A read's are handed the very text the read was given, its range and the format, then why. A
@@ -56,9 +61,14 @@ What it gains:
   `maxLength` and the four bounds, integers, the years 0000 to 9999 where a side is unset. It reads
   the count, its `EpochInstant` and the text as given, and writes a count, an `Instant` and a text.
   It refuses its form for `DIGIT`, a `DateTimeSyntaxError`, a digit past `maxDigits` among it; its
-  options with `EpochSecondsConstraintError`, of `EpochSecondsConstraint`; and an instant with a
-  fraction of a second with `EpochSecondsTextError`, `FRACTION`. `epochSecondsDateTime(seconds)` is
-  the date-time of a count, of the unknown offset.
+  options with `EpochSecondsConstraintError`, of `EpochSecondsConstraint`, whose bounds alone are
+  `EpochSecondsBoundConstraint`; and an instant with a fraction of a second with
+  `EpochSecondsTextError`, `FRACTION`. Its types are `EpochSecondsFormatOptions`,
+  `ResolvedEpochSecondsFormatOptions`, `EpochSecondsReadRefusal`, `EpochSecondsWriteRefusal` and
+  `EpochSecondsValue`, the function `readValue` hands the count. `epochSecondsDateTime(seconds)` is
+  the date-time of a count, of the unknown offset. An instant's `epochMilliseconds` is exact within
+  ±(2^53 - 1) and the nearest `number` past them, which only a count past ±9,007,199,254,740
+  seconds reaches; its `epochNanoseconds` is exact.
 
 What changed:
 

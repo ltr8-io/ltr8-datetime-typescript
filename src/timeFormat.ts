@@ -35,6 +35,7 @@ import {
   refusal,
   requireNone,
   requireOptions,
+  heldBounds,
   resolvedBounds,
   zReadingOutOfRange,
   type Bounds,
@@ -43,6 +44,7 @@ import {
 } from './options.js';
 import { writeTime } from './text.js';
 import {
+  TIME_FIELDS,
   areNumbers,
   isFlag,
   nanoOfSecond,
@@ -437,6 +439,7 @@ const TIME: Kind<OffsetTime> = {
   order: timeOrder,
   text: (time) => timeText(time, 'rfc9557'),
   copy: (time) => Object.freeze(timeCopy(time)),
+  fields: TIME_FIELDS,
 };
 
 type TimeFault =
@@ -444,8 +447,25 @@ type TimeFault =
 
 type TimeOptionName = keyof Bounds<OffsetTime> | 'fractionDigits' | 'zReading';
 
-function violationsOf(options: TimeFormatOptions): OptionViolation<TimeOptionName>[] {
+/** The options of a format but its refusals. */
+type HeldTimeOptions = Omit<TimeFormatOptions, 'readRefusal' | 'writeRefusal'>;
+
+/**
+ * The options of a time format but its refusals, each read once and held, so that what is judged
+ * is what is kept.
+ */
+function heldOptions(options: TimeFormatOptions): HeldTimeOptions {
   requireOptions(options);
+  const bounds = heldBounds(options, TIME);
+  const { fractionDigits, zReading } = options;
+  return {
+    ...bounds,
+    ...(fractionDigits === undefined ? {} : { fractionDigits }),
+    ...(zReading === undefined ? {} : { zReading }),
+  };
+}
+
+function violationsOf(options: HeldTimeOptions): OptionViolation<TimeOptionName>[] {
   return [
     ...boundsOutOfRange(options, TIME),
     ...boundConflicts(options, {
@@ -472,7 +492,7 @@ function violationsOf(options: TimeFormatOptions): OptionViolation<TimeOptionNam
 export function timeOptionViolations(
   options: TimeFormatOptions,
 ): readonly OptionViolation<TimeOptionName>[] {
-  return violationsOf(options).map((violation) => Object.freeze(violation));
+  return violationsOf(heldOptions(options)).map((violation) => Object.freeze(violation));
 }
 
 /**
@@ -486,12 +506,12 @@ export function timeOptionViolations(
  *   an object of its methods
  */
 export function timeFormat(options: TimeFormatOptions = {}): TimeFormat {
-  requireNone(violationsOf(options));
-  const bounds = resolvedBounds(options, TIME);
-  const fractionDigits =
-    options.fractionDigits === undefined ? undefined : options.fractionDigits + 0;
+  const held = heldOptions(options);
+  requireNone(violationsOf(held));
+  const bounds = resolvedBounds(held, TIME);
+  const fractionDigits = held.fractionDigits === undefined ? undefined : held.fractionDigits + 0;
   const step = fractionStep(fractionDigits);
-  const reading = zReadingOf(options.zReading);
+  const reading = zReadingOf(held.zReading);
   const readRefusal = settledRefusal(
     options.readRefusal,
     'readRefusal',

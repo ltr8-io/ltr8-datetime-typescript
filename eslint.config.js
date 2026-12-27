@@ -29,4 +29,19 @@ export default defineConfig(
       ],
     },
   },
+  {
+    // The library's source holds the checks and the snapshots, and catches nothing: a check tests
+    // a value's shape directly, so that a stack overflow, a bug of the library or a throw of the
+    // caller's own code is never turned into `false`.
+    files: ['src/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'TryStatement',
+          message: "A check catches nothing (rule 3): test a value's shape directly.",
+        },
+      ],
+    },
+  },
 );

@@ -61,9 +61,14 @@ What it gains:
   `maxLength` and the four bounds, integers, the years 0000 to 9999 where a side is unset. It reads
   the count, its `EpochInstant` and the text as given, and writes a count, an `Instant` and a text.
   It refuses its form for `DIGIT`, a `DateTimeSyntaxError`, a digit past `maxDigits` among it; its
-  options with `EpochSecondsConstraintError`, of `EpochSecondsConstraint`; and an instant with a
-  fraction of a second with `EpochSecondsTextError`, `FRACTION`. `epochSecondsDateTime(seconds)` is
-  the date-time of a count, of the unknown offset.
+  options with `EpochSecondsConstraintError`, of `EpochSecondsConstraint`, whose bounds alone are
+  `EpochSecondsBoundConstraint`; and an instant with a fraction of a second with
+  `EpochSecondsTextError`, `FRACTION`. Its types are `EpochSecondsFormatOptions`,
+  `ResolvedEpochSecondsFormatOptions`, `EpochSecondsReadRefusal`, `EpochSecondsWriteRefusal` and
+  `EpochSecondsValue`, the function `readValue` hands the count. `epochSecondsDateTime(seconds)` is
+  the date-time of a count, of the unknown offset. An instant's `epochMilliseconds` is exact within
+  ±(2^53 - 1) and the nearest `number` past them, which only a count past ±9,007,199,254,740
+  seconds reaches; its `epochNanoseconds` is exact.
 
 What changed:
 

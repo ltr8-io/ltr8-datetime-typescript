@@ -3,6 +3,7 @@ import {
   dateFormat,
   dateTimeFormat,
   durationFormat,
+  epochSecondsFormat,
   periodFormat,
   timeFormat,
 } from '../src/index.js';
@@ -25,9 +26,18 @@ const FACTORIES: readonly (readonly [string, Factory])[] = [
   ['dateTimeFormat', dateTimeFormat],
   ['durationFormat', durationFormat],
   ['periodFormat', periodFormat],
+  ['epochSecondsFormat', epochSecondsFormat],
 ];
 
-const METHODS = ['syntax', 'length', 'bound', 'fractionDigits', 'limit', 'unwritable'] as const;
+const METHODS = [
+  'syntax',
+  'maxDigits',
+  'length',
+  'bound',
+  'fractionDigits',
+  'limit',
+  'unwritable',
+] as const;
 
 /** A refusal whose every method answers an error named `name`, and records its `this`. */
 function refusal(name: string, seen: unknown[]): Record<string, unknown> {

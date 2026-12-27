@@ -33,6 +33,7 @@ import {
   boundOf,
   boundsOutOfRange,
   brokenBound,
+  heldBounds,
   refusal,
   requireNone,
   requireOptions,
@@ -590,10 +591,27 @@ function countConflicts(options: Bounds<number>): OptionViolation<BoundOption>[]
   return out;
 }
 
-function violationsOf(
-  options: EpochSecondsFormatOptions,
-): OptionViolation<EpochSecondsOptionName>[] {
+/** The options of a format but its refusals. */
+type HeldEpochSecondsOptions = Omit<EpochSecondsFormatOptions, 'readRefusal' | 'writeRefusal'>;
+
+/**
+ * The options of a format of a count but its refusals, each read once and held, so that what is
+ * judged is what is kept.
+ */
+function heldOptions(options: EpochSecondsFormatOptions): HeldEpochSecondsOptions {
   requireOptions(options);
+  const { allowLeadingZeros, minLength, maxLength, maxDigits } = options;
+  const bounds = heldBounds(options, COUNT);
+  return {
+    ...(allowLeadingZeros === undefined ? {} : { allowLeadingZeros }),
+    ...(minLength === undefined ? {} : { minLength }),
+    ...(maxLength === undefined ? {} : { maxLength }),
+    ...(maxDigits === undefined ? {} : { maxDigits }),
+    ...bounds,
+  };
+}
+
+function violationsOf(options: HeldEpochSecondsOptions): OptionViolation<EpochSecondsOptionName>[] {
   const allow: unknown = options.allowLeadingZeros;
   if (allow !== undefined && typeof allow !== 'boolean') {
     throw new TypeError('allowLeadingZeros must be a boolean');
@@ -636,7 +654,7 @@ function violationsOf(
 export function epochSecondsOptionViolations(
   options: EpochSecondsFormatOptions,
 ): readonly OptionViolation<EpochSecondsOptionName>[] {
-  return violationsOf(options).map((violation) => Object.freeze(violation));
+  return violationsOf(heldOptions(options)).map((violation) => Object.freeze(violation));
 }
 
 /**
@@ -678,14 +696,15 @@ type EpochSecondsFault = ScanFault | LengthFault | BoundFault<EpochSecondsBoundC
  *   methods
  */
 export function epochSecondsFormat(options: EpochSecondsFormatOptions = {}): EpochSecondsFormat {
-  requireNone(violationsOf(options));
-  const allowLeadingZeros = options.allowLeadingZeros === true;
-  const lengths = settledLengths(options);
+  const held = heldOptions(options);
+  requireNone(violationsOf(held));
+  const allowLeadingZeros = held.allowLeadingZeros === true;
+  const lengths = settledLengths(held);
   const minLength = lengths.minLength ?? 0;
   const maxLength = lengths.maxLength;
-  const maxDigits = options.maxDigits === undefined ? undefined : options.maxDigits + 0;
+  const maxDigits = held.maxDigits === undefined ? undefined : held.maxDigits + 0;
   const digits = maxDigits ?? Number.POSITIVE_INFINITY;
-  const bounds = boundsInForce(options);
+  const bounds = boundsInForce(held);
   const readRefusal = settledRefusal(
     options.readRefusal,
     'readRefusal',

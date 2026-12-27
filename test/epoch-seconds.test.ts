@@ -181,6 +181,26 @@ describe('a count of seconds read', () => {
     expect(() => STANDARD.readValue('12', 5 as never)).toThrow(TypeError);
   });
 
+  it('answers epochMilliseconds exact to 2^53 - 1, and the nearest number past it', () => {
+    // Past 2^31 milliseconds, about 24.8 days, which a 32-bit figure would wrap.
+    expect(STANDARD.readInstant('2147484')).toEqual({
+      epochMilliseconds: 2_147_484_000,
+      epochNanoseconds: 2_147_484_000_000_000n,
+    });
+    expect(STANDARD.readInstant('253402300799').epochMilliseconds).toBe(253_402_300_799_000);
+    expect(WIDE.readInstant('-253402300799').epochMilliseconds).toBe(-253_402_300_799_000);
+    // 9,007,199,254,740 seconds is the last count whose milliseconds are a safe integer.
+    const lastExact = WIDE.readInstant('9007199254740');
+    expect(lastExact.epochMilliseconds).toBe(9_007_199_254_740_000);
+    expect(Number.isSafeInteger(lastExact.epochMilliseconds)).toBe(true);
+    const past = WIDE.readInstant('999999999999999');
+    expect(past.epochNanoseconds).toBe(999_999_999_999_999_000_000_000n);
+    expect(past.epochMilliseconds).toBe(Number(999_999_999_999_999_000n));
+    expect(past.epochMilliseconds).toBe(999_999_999_999_998_976);
+    expect(Number.isSafeInteger(past.epochMilliseconds)).toBe(false);
+    expect(WIDE.readInstant('-999999999999999').epochMilliseconds).toBe(-999_999_999_999_998_976);
+  });
+
   it('calls no refusal from a quiet read', () => {
     const throwing: EpochSecondsReadRefusal = {
       syntax: () => {

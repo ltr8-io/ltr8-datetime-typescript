@@ -320,14 +320,20 @@ What a method answers, the read or write throws.
 ### The figures
 
 A figure is a `number` where every value it can take is a safe integer, and a `bigint` only where
-one can pass 2^53 - 1:
+one can pass 2^53 - 1. The one `number` that can pass it is an instant's `epochMilliseconds`: exact
+within ±(2^53 - 1) milliseconds, which holds the instant of every date-time, and the nearest
+`number` past them, which only `readInstant` of a count of seconds past ±9,007,199,254,740 reaches,
+under bounds set so wide. `readInstant('999999999999999')` of such a format answers
+`epochMilliseconds` 999999999999998976, and `epochNanoseconds`, the exact figure,
+999999999999999000000000n.
 
 | Figure                                                                                                      | Type     |
 | ----------------------------------------------------------------------------------------------------------- | -------- |
 | a duration's `nanoseconds`, which `readNanoseconds` answers and `writeParts` and a `DurationValue` take     | `bigint` |
 | an instant's `epochNanoseconds`, which `readInstant` answers and `writeInstant` takes                       | `bigint` |
 | a `SpanLimitError`'s `bound`, and the one a span's `limit` refusal is handed: `2n ** 63n - 1n` and the rest | `bigint` |
-| a date's and a time's fields, `nanoOfSecond`, `offsetMinutes`, a period's `months`, `epochMilliseconds`     | `number` |
+| a date's and a time's fields, `nanoOfSecond`, `offsetMinutes`, a period's `months`                          | `number` |
+| an instant's `epochMilliseconds`, exact within ±(2^53 - 1) and the nearest `number` past them               | `number` |
 | a count of seconds, its bounds and `maxDigits`, which no count a format admits takes past 2^53 - 1          | `number` |
 | an index, `from` and `to`, `minLength`, `maxLength`, a length's count and bound, `fractionDigits`           | `number` |
 | a `DateTimeLimitError`'s `bound`, 9                                                                         | `number` |

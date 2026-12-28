@@ -186,6 +186,51 @@ describe.each(FORMATS)('octets given a %s format', (_name, format, text, other) 
     expect(answers(format, foreign)).toEqual(answers(format, text));
   });
 
+  it('are the octets of a Buffer, as 1.0.0 read them', () => {
+    expect(answers(format, Buffer.from(text))).toEqual(answers(format, text));
+    expect(answers(format, Buffer.from(`${text}x`))).toEqual(answers(format, `${text}x`));
+  });
+
+  it("are the octets a subclass holds, whatever its class's own getters answer", () => {
+    const calls = { count: 0 };
+    const forged = encode(other);
+    class Lying extends Uint8Array {
+      override get length(): number {
+        calls.count++;
+        return forged.length;
+      }
+      override get byteOffset(): number {
+        calls.count++;
+        return 0;
+      }
+      override get buffer(): ArrayBuffer {
+        calls.count++;
+        return forged.buffer as ArrayBuffer;
+      }
+    }
+    expect(answers(format, Lying.from(encode(text)))).toEqual(answers(format, text));
+    expect(calls.count).toBe(0);
+  });
+
+  it('are no text where another view is given the prototype of a Uint8Array, and no check throws', () => {
+    // Each passes `instanceof Uint8Array` and `ArrayBuffer.isView`; the host's own brand of a
+    // typed array tells it apart. 1.0.0 read the two typed arrays as the numbers they hold, and
+    // its check threw for the DataView.
+    const codes = encode(text);
+    const views: object[] = [
+      new DataView(codes.slice().buffer),
+      Float64Array.from(codes),
+      Uint8ClampedArray.from(codes),
+    ];
+    for (const view of views) {
+      Object.setPrototypeOf(view, Uint8Array.prototype);
+      expect(view instanceof Uint8Array && ArrayBuffer.isView(view)).toBe(true);
+      expect((format as { isValid: Read }).isValid(view)).toBe(false);
+      expect((format as { tryRead: Read }).tryRead(view)).toBeUndefined();
+      expect(() => (format as { read: Read }).read(view)).toThrow(TypeError);
+    }
+  });
+
   it('are no text where they are an Array, of any shape, and no code of it is run', () => {
     const calls = { count: 0 };
     const codes = [...encode(text)];

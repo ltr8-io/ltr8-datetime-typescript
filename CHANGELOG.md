@@ -46,7 +46,10 @@ What it gains:
   states that copy; a refusal's methods are read once each where the format is made, and called
   with the caller's object as `this`. Octets are read through the host's own accessors: a
   `Uint8Array` of another realm is read, where 1.0.0 threw a `TypeError` for it, and a subclass's
-  iterator, `subarray` and species are never called, where 1.0.0 called them.
+  iterator, `subarray` and species are never called, where 1.0.0 called them. A `Uint8Array` is
+  known by the host's own brand of a typed array: a `DataView`, a `Float64Array` or a
+  `Uint8ClampedArray` given `Uint8Array.prototype` is no text, where 1.0.0 read the two typed
+  arrays as the numbers they hold and its check threw for the `DataView`.
 - `DateReadRefusal`, `DateWriteRefusal` and their like, whose methods answer the error a refused
   read or write throws; `DATE_READ_REFUSAL`, `DATE_WRITE_REFUSAL` and their like are the library's.
   A read's are handed the very text the read was given, its range and the format, then why. A

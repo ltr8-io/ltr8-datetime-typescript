@@ -4735,3 +4735,70 @@ describe("a writer's reason whose row says no case", () => {
     );
   });
 });
+
+describe("a message that writes its limit's bound, which a string of the value is", () => {
+  it('is no fault, and another string of the value still is', () => {
+    // A limit of wide's of 999 digits' worth, read here alone: a value of three digits or more
+    // is refused for it, and the message writes the bound or the value.
+    const row = '| `RANGE` | `tenths` | a count in a signed 32-bit integer | 2^31 - 1 |';
+    if (!README.includes(row)) throw new Error('the README has no row of RANGE');
+    const readme = README.replace(
+      row,
+      `${row}\n| \`WIDTH\` | \`wide\` | a width at most this | 999 |`,
+    ).replace(
+      '| `EMPTY` | `tenths`, `tag`, `wide` | no character |',
+      '| `EMPTY` | `tenths`, `tag`, `wide` | no character |\n| `WIDTH` | `wide` | a width past its bound |',
+    );
+    const families = {
+      ...FAMILIES,
+      wides: family('wides', 'wide', [
+        ...WIDES,
+        { value: { digits: '999' }, refused: { reason: 'WIDTH' } },
+        { value: { digits: '12345' }, refused: { reason: 'WIDTH' } },
+      ]),
+    };
+    const telling = (message: (digits: string) => string): Adapter => {
+      const planted = plantedAdapter(ADAPTER, 'wide', (made, caller) =>
+        withMember(made, 'write', (original) => (held: unknown) => {
+          const digits = (held as { digits: string }).digits;
+          if (digits.length < 3) return original(held);
+          const refused = { kind: 'limit', name: 'WIDTH', bound: 999 } as const;
+          throw Object.assign(new ToyError(refused, caller ? 'write' : undefined), {
+            message: message(digits),
+          });
+        }),
+      );
+      const wide = planted.formats.wide;
+      if (wide === undefined) throw new Error('no wide');
+      return {
+        ...planted,
+        formats: {
+          ...planted.formats,
+          wide: {
+            ...wide,
+            listing: { ...wide.listing, reasons: { ...wide.listing.reasons, WIDTH: false } },
+          },
+        },
+      };
+    };
+    const judged = (adapter: Adapter, at: number) => {
+      const hub = openHub(adapter, join(hubOf(readme, families), 'conformance', 'cases'));
+      if ('faults' in hub) throw new Error(hub.faults.map((f) => f.fault).join('; '));
+      return judgeCase(hub, byId(`wides.${String(WIDES.length + at)}`, hub)).join('\n');
+    };
+    // The value 999 is the bound, which the message writes: no fault.
+    expect(
+      judged(
+        telling(() => 'past the greatest width, 999'),
+        1,
+      ),
+    ).toBe('');
+    // The same message of the value 12345 holds a string of the value.
+    expect(
+      judged(
+        telling((d) => `cannot write ${d}, past 999`),
+        2,
+      ),
+    ).toContain("wideFormat.write's refusal message holds a string of the value");
+  });
+});

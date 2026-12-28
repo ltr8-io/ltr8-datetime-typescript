@@ -177,7 +177,10 @@
  * What the reader does not hold of a refusal: the text in a stack's line that has the form of a
  * frame, `at read (/x/<text>.js:1:1)`, as a frame's place is no words of the library's; a method
  * of a refusal that takes arguments, which is not called and is named in the notes; and the stack
- * of any refusal but the first of each case, as writing a stack is dear.
+ * of any refusal but the first of each case, as writing a stack is dear. Nor does it hold a
+ * message that writes a string of the value, or the text, where that string is the decimal text
+ * of a figure the refusal carries as data, its `bound` or its `count`, or of the bound the
+ * README's row states for its limit or its length: the message may write its bound.
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -3792,6 +3795,9 @@ function inputFaults(
   );
   // What the case's options state, such as a bound, a refusal may hold, though the text holds it.
   const stated = jsonText(c.options ?? {});
+  // The figures the refusal carries, and the README's bound of its limit or length: a message
+  // writes its bound, which a string of the value or the text may be the same as.
+  const figures = boundFigures(hub, c, port);
   const wordsFaults = (what: string, words: string, wholeHeld = true) => {
     for (const point of new Set(Array.from(text))) {
       const code = point.codePointAt(0) ?? 0;
@@ -3810,7 +3816,8 @@ function inputFaults(
       if (
         codePointLength(whole.text) >= 3 &&
         words.includes(whole.text) &&
-        !stated.includes(whole.text)
+        !stated.includes(whole.text) &&
+        !figures.has(whole.text)
       ) {
         said(`${what} holds ${whole.as}`);
       }
@@ -3901,6 +3908,31 @@ function inputFaults(
     }
   }
   return faults;
+}
+
+/**
+ * The decimal texts of the figures a refusal carries as data, its `bound` and its `count`, and of
+ * the bound the README states for its limit, or for its length under the case's options.
+ */
+function boundFigures(hub: Hub, c: HubCase, port: PortRefusal): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const figure of [port.bound, port.count]) {
+    if (typeof figure === 'number' || typeof figure === 'bigint') out.add(String(figure));
+  }
+  for (const limit of hub.readme.limits) {
+    if (limit.bound === undefined) continue;
+    if (limit.refusal !== port.name && !namesConstraint(port.name, limit.refusal)) continue;
+    out.add(String(limit.bound.low));
+    out.add(String(limit.bound.high));
+  }
+  for (const length of LENGTH_CONSTRAINTS) {
+    if (port.name !== length && !namesConstraint(port.name, length)) continue;
+    const bound = lengthBound(hub.readme, c.format, c.options, length);
+    if (bound !== undefined) out.add(String(bound));
+    const ceiling = lengthCeiling(hub.readme, c.format, c.options);
+    if (length === 'max_length' && ceiling !== undefined) out.add(String(ceiling));
+  }
+  return out;
 }
 
 /** Each string a value holds: itself, or each of its members' and fields', keys aside. */

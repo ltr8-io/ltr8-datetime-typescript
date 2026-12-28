@@ -4755,6 +4755,7 @@ describe("a message that writes its limit's bound, which a string of the value i
         ...WIDES,
         { value: { digits: '999' }, refused: { reason: 'WIDTH' } },
         { value: { digits: '12345' }, refused: { reason: 'WIDTH' } },
+        { value: { digits: '99900' }, refused: { reason: 'WIDTH' } },
       ]),
     };
     const telling = (message: (digits: string) => string): Adapter => {
@@ -4794,11 +4795,66 @@ describe("a message that writes its limit's bound, which a string of the value i
       ),
     ).toBe('');
     // The same message of the value 12345 holds a string of the value.
+    const told = telling((d) => `cannot write ${d}, past 999`);
+    const fault = "wideFormat.write's refusal message holds a string of the value";
+    expect(judged(told, 2)).toContain(fault);
+    // 99900 holds the bound 999, and is not it: it is no figure of the refusal's.
+    expect(judged(told, 3)).toContain(fault);
+  });
+});
+
+describe("a write's refusal of a value under a constraint", () => {
+  /** wide, its write's library refusals rethrown as `change` makes them. */
+  const changed = (change: (thrown: ToyError, digits: string) => ToyError): Adapter => ({
+    ...plantedAdapter(ADAPTER, 'wide', (made) =>
+      withMember(made, 'write', (original) => (held: unknown) => {
+        try {
+          return original(held);
+        } catch (thrown) {
+          if (thrown instanceof ToyError && thrown.caller === undefined) {
+            throw change(thrown, (held as { digits: string }).digits);
+          }
+          throw thrown;
+        }
+      }),
+    ),
+    refusalFields: { ...ADAPTER.refusalFields, detail: 'words' },
+  });
+  // wides.3 writes 9999999000 past the default max_length: the write is refused for it.
+  const judged = (adapter: Adapter) => judgeCase({ ...HUB, adapter }, byId('wides.3')).join('\n');
+
+  it('holds no string of the value in its message, nor in a words field', () => {
+    expect(judged(changed((e) => e))).toBe('');
     expect(
-      judged(
-        telling((d) => `cannot write ${d}, past 999`),
-        2,
-      ),
+      judged(changed((e, digits) => Object.assign(e, { message: `cannot write ${digits}` }))),
     ).toContain("wideFormat.write's refusal message holds a string of the value");
+    expect(judged(changed((e, digits) => Object.assign(e, { detail: digits })))).toContain(
+      "wideFormat.write's refusal detail holds a string of the value",
+    );
+    // A frame-shaped line of the stack is a stated limit, and holds.
+    const framed = changed((e, digits) =>
+      Object.defineProperty(e, 'stack', {
+        value: `${e.name}: ${e.message}\n    at write (/x/${digits}.js:1:1)`,
+      }),
+    );
+    expect(judged(framed)).toBe('');
+  });
+
+  it("sets aside only a string that is the refusal's figure whole", () => {
+    // The count 10 and the bound 8 are carried as data: 10 alone would be set aside, and the
+    // value's digits, which hold 10 nowhere whole, are not.
+    const told = changed((e, digits) =>
+      Object.assign(e, { message: `${digits} is 10 long, past 8` }),
+    );
+    expect(judged(told)).toContain(
+      "wideFormat.write's refusal message holds a string of the value",
+    );
+  });
+
+  it("holds a read's words field to the whole text where the refusal is no constraint", () => {
+    const words = leaking('tenths-reads.14', (e, t) => Object.assign(e, { detail: `at ${t}` }), {
+      detail: 'words',
+    });
+    expect(words).toContain("tenthsFormat.read(string)'s refusal detail holds the whole text");
   });
 });

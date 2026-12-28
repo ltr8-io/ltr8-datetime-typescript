@@ -163,8 +163,9 @@
  * 47. A cause's `name` fields are held to the names of every format of the hub, as a cause may be
  *    another format's refusal; the refusal itself is held to its own format's.
  * 48. A write's refusal of a value is held as a read's is: its cause, its fields, its prototypes
- *    and its stack, and its message holds no string of the value of three code points or more,
- *    nor the text written where the case states it. No altered text is asked.
+ *    and its stack, and its message and each `words` field hold no string of the value of three
+ *    code points or more, nor the text written where the case states it, whatever its kind, a
+ *    constraint's included. No altered text is asked.
  * 49. A writer's reason whose README row begins `no case:` needs no `uncased` entry; the notes
  *    name it.
  *
@@ -180,7 +181,8 @@
  * of any refusal but the first of each case, as writing a stack is dear. Nor does it hold a
  * message that writes a string of the value, or the text, where that string is the decimal text
  * of a figure the refusal carries as data, its `bound` or its `count`, or of the bound the
- * README's row states for its limit or its length: the message may write its bound.
+ * README's row states for its limit or its length: the message may write its bound. The string
+ * must equal that text whole: `12` does not set aside `120345`.
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -3806,12 +3808,13 @@ function inputFaults(
         break;
       }
     }
-    // A constraint's words state its bound as the library writes it, which may be the text: of
-    // one, only a message that changes with the text is found.
+    // A read's constraint states its bound as the library writes it, which may be the text: of
+    // one, only a message that changes with the text is found. A write's refusal is asked of no
+    // altered value, so a constraint's is held as any other's, a string that is its bound aside.
     // Of a read, the case's text; of a write of a value, each string of it and the text written.
     const texts =
       wholes ?? (c.input === undefined ? [] : [{ text: c.input, as: 'the whole text' }]);
-    if (port.kind === 'constraint' || !wholeHeld) return;
+    if ((port.kind === 'constraint' && wholes === undefined) || !wholeHeld) return;
     for (const whole of texts) {
       if (
         codePointLength(whole.text) >= 3 &&

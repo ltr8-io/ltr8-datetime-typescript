@@ -28,10 +28,12 @@ const NO_OCTETS = new Uint8Array(0);
 
 /**
  * The text a format judges: a string as it is, and octets as a plain `Uint8Array` the library
- * makes over the same memory. A `Uint8Array` is known by the host's own mark of one, which a
- * `Uint8Array` of another realm and a subclass carry, and which a proxy, an object that only
- * inherits from `Uint8Array.prototype`, an `Array` and any other typed array do not; no getter,
- * trap or `Symbol.hasInstance` of the caller's is run. The view is made from the `buffer`,
+ * makes over the same memory. A `Uint8Array` is known by the host's own mark of one, the name the
+ * getter of `%TypedArray%.prototype[Symbol.toStringTag]` answers for it, which a `Uint8Array` of
+ * another realm, a subclass and a `Buffer` carry, and which a proxy, an object that only inherits
+ * from `Uint8Array.prototype`, an `Array`, a `DataView` and any other typed array do not, given
+ * that prototype or not; the getter throws for nothing, and no getter, trap or
+ * `Symbol.hasInstance` of the caller's is run. The view is made from the `buffer`,
  * `byteOffset` and `length` the host's own getters answer, so that no `subarray`,
  * `Symbol.species`, iterator or own property of the caller's is ever reached. A view of no octets,
  * over a detached buffer, or out of its buffer's bounds is zero octets: the host's `length` answers

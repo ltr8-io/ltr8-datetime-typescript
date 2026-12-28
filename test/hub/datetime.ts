@@ -53,6 +53,7 @@ import {
   type TimeWriteRefusal,
   type ZReading,
 } from '../../src/index.js';
+import * as PACKAGE from '../../src/index.js';
 import {
   type Adapter,
   type Counts,
@@ -62,10 +63,12 @@ import {
   type Json,
   jsonDiffers,
   type Listing,
-  noteAsked,
   type Options,
   outcomeOf,
+  type PackageExports,
   type PortRefusal,
+  recorded,
+  refusalFigures,
   type ReadEntry,
   type RefusalKind,
   type WriteEntry,
@@ -268,31 +271,19 @@ function refusalOf(classes: {
 }): (thrown: unknown) => PortRefusal | undefined {
   return (thrown) => {
     if (thrown instanceof CallerRefusal) return thrown.refusal;
+    // Each field the error holds is passed on, whatever its kind (refusalFigures).
+    const figures = refusalFigures(thrown);
     if (thrown instanceof classes.syntax) {
-      return { kind: 'syntax', name: thrown.reason, index: thrown.index, caller: false };
+      return { kind: 'syntax', name: thrown.reason, ...figures, caller: false };
     }
     if (classes.limit !== undefined && thrown instanceof classes.limit) {
-      const { limit, bound, index } = thrown;
-      return {
-        kind: 'limit',
-        name: limit,
-        bound,
-        ...(index === undefined ? {} : { index }),
-        caller: false,
-      };
+      return { kind: 'limit', name: thrown.limit, ...figures, caller: false };
     }
     if (thrown instanceof classes.constraint) {
-      const figures = thrown as { readonly count?: number; readonly bound?: number };
-      return {
-        kind: 'constraint',
-        name: thrown.constraint,
-        ...(figures.count === undefined ? {} : { count: figures.count }),
-        ...(figures.bound === undefined ? {} : { bound: figures.bound }),
-        caller: false,
-      };
+      return { kind: 'constraint', name: thrown.constraint, ...figures, caller: false };
     }
     if (classes.text !== undefined && thrown instanceof classes.text) {
-      return { kind: 'unwritable', name: thrown.reason, caller: false };
+      return { kind: 'unwritable', name: thrown.reason, ...figures, caller: false };
     }
     return undefined;
   };
@@ -453,7 +444,7 @@ function dateTimeOf(fields: Fields): OffsetDateTime {
 
 /** The instant of the date-time a case's fields state, as `readInstant` answers it. */
 function instantOf(fields: Fields): Json {
-  return String(dateTimeInstant(dateTimeOf(fields)).epochNanoseconds);
+  return String(recorded(dateTimeInstant, dateTimeOf(fields)).epochNanoseconds);
 }
 
 /** An instant as a case's answer states one: its nanoseconds from the epoch, as digits. */
@@ -637,7 +628,7 @@ const DATE_TIME: FormatAdapter = {
       check: 'isWritableInstant',
       args: (fields) => {
         const held = fieldsOf(fields);
-        return instantHolds(held) ? [dateTimeInstant(dateTimeOf(held))] : undefined;
+        return instantHolds(held) ? [recorded(dateTimeInstant, dateTimeOf(held))] : undefined;
       },
     },
   ],
@@ -648,6 +639,13 @@ const DATE_TIME: FormatAdapter = {
     text: DateTimeTextError,
   }),
   value: (fields) => dateTimeOf(fieldsOf(fields)),
+  // dateTimeInstant makes the instant an accepted read's readInstant is held to, and the instant
+  // written of a value an instant holds exactly, a value read again among them.
+  moreRequired: (c, again) =>
+    c.accepted !== undefined ||
+    [c.value, again].some((held) => isFields(held) && instantHolds(held))
+      ? [dateTimeInstant.name]
+      : [],
   valueFields: (held) => ({
     ...dateFields(held as OffsetDateTime),
     ...timeFields(held as OffsetDateTime),
@@ -849,9 +847,8 @@ function epochSeconds(convert: (seconds: number) => OffsetDateTime): FormatAdapt
       const held = c.accepted;
       const dateTime = isFields(held) ? held.date_time : undefined;
       if (!isFields(held) || typeof dateTime !== 'string') return [];
-      noteAsked('epochSecondsDateTime');
       const converted = outcomeOf(() =>
-        STANDARD_DATE_TIME_FORMAT.write(convert(integer(held, 'seconds'))),
+        STANDARD_DATE_TIME_FORMAT.write(recorded(convert, integer(held, 'seconds'))),
       );
       const differs = 'value' in converted ? jsonDiffers(converted.value, dateTime) : 'it threw';
       return differs === undefined ? [] : [`epochSecondsDateTime, written, is ${differs}`];
@@ -880,6 +877,7 @@ const NEGATIVE_LIMIT_BOUNDS: Readonly<Record<string, readonly (number | bigint)[
  * it, every format a case is asked of counted. It changes with the pin.
  */
 const ASKED: Readonly<Record<string, number>> = {
+  dateTimeInstant: 12227,
   dateFormat: 12,
   dateOptionViolations: 866,
   dateTimeFormat: 18,
@@ -1019,12 +1017,56 @@ const ASKED: Readonly<Record<string, number>> = {
 /** What the suite comes to at the pinned commit. It changes with the pin. */
 export const COUNTS: Counts = { run: 6932, skipped: {}, asked: ASKED };
 
+const REFUSAL_CLASS = "a class of the library's refusals, which the adapter's refusal reads";
+const LIBRARY_REFUSAL =
+  "the library's own refusal, for which the reader puts its caller refusals in its place; " +
+  'test/format.test.ts asks it';
+const ORDER =
+  'an order of values, of which the case format states nothing; test/order.test.ts asks it';
+const GUARD = "a guard of the library's refusals; test/limit.test.ts asks it";
+
+/** The package's exports the reader does not ask, each with why. */
+const EXPORTS: PackageExports = {
+  index: PACKAGE,
+  setAside: {
+    ...Object.fromEntries(
+      [
+        'DateConstraintError',
+        'DateTimeConstraintError',
+        'DateTimeLimitError',
+        'DateTimeSyntaxError',
+        'DateTimeTextError',
+        'DurationConstraintError',
+        'EpochSecondsConstraintError',
+        'EpochSecondsTextError',
+        'PeriodConstraintError',
+        'SpanLimitError',
+        'SpanSyntaxError',
+        'SpanTextError',
+        'TimeConstraintError',
+      ].map((name) => [name, REFUSAL_CLASS]),
+    ),
+    ...Object.fromEntries(
+      ['DATE', 'TIME', 'DATE_TIME', 'DURATION', 'PERIOD', 'EPOCH_SECONDS'].flatMap((format) => [
+        [`${format}_READ_REFUSAL`, LIBRARY_REFUSAL],
+        [`${format}_WRITE_REFUSAL`, LIBRARY_REFUSAL],
+      ]),
+    ),
+    compareDates: ORDER,
+    compareTimes: ORDER,
+    compareDateTimes: ORDER,
+    isDateTimeParserError: GUARD,
+    isSpanParserError: GUARD,
+  },
+};
+
 /** The adapter of ltr8-datetime, whose count converts to a date-time by `convert`. */
 export function datetimeAdapter(
   convert: (seconds: number) => OffsetDateTime = epochSecondsDateTime,
 ): Adapter {
   return {
     hub: 'ltr8-datetime',
+    exports: EXPORTS,
     formats: {
       date: DATE,
       time: TIME,

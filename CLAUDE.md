@@ -81,11 +81,13 @@ the caller's refusals each read and write is asked through as well, and the figu
 answers each comparison over this library's cases. Each case's judge tells a tally every entry
 point it asks, and is faulted for one the case's shape requires and it did not ask, and for one it
 asked that the shape does not require; the totals over the suite are held to exact figures, which
-change with the pin. It finds the hub where `LTR8_HUB_DATETIME` names a checkout, or in the
-directory `LTR8_HUBS` names, or in `.references/hubs/`, or beside this repository. **A hub that is
-not found reads green**: its cases skip unless `LTR8_REQUIRE_HUB_VECTORS` is set, as CI and the
-release set it. The commit is pinned in `scripts/fetch-references.sh`, and moving it is a change
-like any other.
+change with the pin. A function of the package the adapter calls in a conversion is called through
+`recorded`, which tallies it the same way. The adapter lists the package's exports, and each is
+asked or set aside with why, so an export no test holds fails the run. It finds the hub where
+`LTR8_HUB_DATETIME` names a checkout, or in the directory `LTR8_HUBS` names, or in
+`.references/hubs/`, or beside this repository. **A hub that is not found reads green**: its cases
+skip unless `LTR8_REQUIRE_HUB_VECTORS` is set, as CI and the release set it. The commit is pinned
+in `scripts/fetch-references.sh`, and moving it is a change like any other.
 
 Packing builds first (`prepack`), so an archive made by `npm pack` or any publish holds the source
 at hand, never a `dist/` left from an earlier build.

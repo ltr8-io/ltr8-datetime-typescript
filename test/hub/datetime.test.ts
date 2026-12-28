@@ -31,7 +31,8 @@ import {
 
 describeHubSuite(datetimeAdapter());
 describeHubSuite({ ...datetimeAdapter(), counts: { ...COUNTS, run: COUNTS.run - 1 } }, true);
-describeReaderProofs(datetimeAdapter());
+// The port declares no capability lacking, as the hub's docs/differences.md states.
+describeReaderProofs(datetimeAdapter(), []);
 
 const SUITE = hubCases('ltr8-datetime');
 const OPENED = 'directory' in SUITE ? openHub(datetimeAdapter(), SUITE.directory) : undefined;

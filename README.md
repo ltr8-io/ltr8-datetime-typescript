@@ -134,10 +134,12 @@ octets of a `Uint8Array`. A range that is not one of the text is a `RangeError`,
 bound: only `undefined` leaves `from` or `to` unset.
 
 Octets are read through the host's own accessors and by index. A `Uint8Array` is known by the
-host's own mark of one, so a subclass, a `Buffer` and a `Uint8Array` of another realm are octets,
-and a `Proxy`, revoked or not, an `Array` of any shape, another typed array and an object that only
-inherits from `Uint8Array.prototype` are not: a check answers `false` for each, as for anything that
-is no `Uint8Array`, and a read throws a `TypeError`. Its `buffer`, `byteOffset` and `length` are
+host's own mark of one, the name the getter of `%TypedArray%.prototype[Symbol.toStringTag]` answers
+for it, and by nothing else: a subclass, a `Buffer` and a `Uint8Array` of another realm are octets,
+and a `Proxy`, revoked or not, an `Array` of any shape, an object that only inherits from
+`Uint8Array.prototype`, and a `DataView` or another typed array, given that prototype or not, are
+not: a check answers `false` for each, as for anything that is no `Uint8Array`, and a read throws a
+`TypeError`. Its `buffer`, `byteOffset` and `length` are
 read through the host's getters, and no `subarray`, spread, `Symbol.species`, own property or
 iterator of the caller's is reached. A view of no octets, over a detached buffer, or out of its
 buffer's bounds is zero octets, and is refused as the empty text is; no check throws for it.

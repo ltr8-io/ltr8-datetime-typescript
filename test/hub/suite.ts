@@ -1,26 +1,44 @@
 /**
- * The reader of a hub's stated cases: `conformance/cases/` of `ltr8-bytes`, `ltr8-datetime`,
- * `ltr8-http`, `ltr8-internet`, `ltr8-jsonpointer`, `ltr8-number` and `ltr8-uuid`.
+ * The reader of a hub's stated cases, version 3 of the case format, for a TypeScript port.
  *
- * The contract is the section each hub's `conformance/cases/README.md` holds between its
- * `common` markers. This file is that section and nothing of any one library: it finds a hub,
- * reads every file of its suite, holds each file and each case to the contract (a breach is a
- * fault of the suite, never a failed case), and hands each well-formed case to the judge a
- * library's test gives it. {@link describeHubSuite} is what a library's test calls.
+ * The contract is the section each hub's `conformance/cases/README.md` holds between its `common`
+ * markers. This file is that section and nothing of any one library: it finds a hub, reads its
+ * README and every file of its suite, holds each file and each case to the contract (a breach is
+ * a fault of the suite, never a failed case), and judges each well-formed case through the entry
+ * points an adapter names. A port copies this file, and `suite.test.ts` and `engine.test.ts`
+ * beside it, unchanged, and writes one adapter of its own; its test calls
+ * {@link describeHubSuite} and {@link describeReaderProofs} with it.
  *
- * A suite is read only where its README states a version of the case format this reader reads
- * ({@link VERSIONS}). A case is skipped only where it asks what the port declares it cannot be
- * asked, a capability it lacks ({@link capabilitiesOf}); a capability of an answer skips none
- * ({@link ANSWERS}). Every case is held to the contract before any is skipped, so that a case a
- * declaration skips is still the suite's fault where it breaches it. A JavaScript string holds a
- * lone surrogate, so a text written as an array of code points, wherever in a case it stands, is
- * read to the string of those code points and its case is asked.
+ * What the adapter gives ({@link Adapter}), and nothing else of the library reaches this file:
  *
- * This copy reads version 3 of the case format, and is the first such copy: ltr8-datetime's hub is
- * the first at version 3. A TypeScript port whose hub is still at version 2 keeps that version's
- * copy, and the copies part until each hub moves, when its port takes this one whole. The tally of
- * the entry points a judge asks ({@link noteAsked}, {@link unaskedFaults}, {@link Counts.asked}) is
- * this copy's, and a port's runner states what each case's shape requires of it.
+ * - `hub`: the hub's name, `ltr8-datetime`, by which the hub is found ({@link hubCases}).
+ * - `formats`: each format by the name the hub's README gives it, a {@link FormatAdapter}: what
+ *   the README lists of it (its options, reasons, constraints, which constraints are on the text
+ *   and which lengths are of two units, whether an accepted read holds `written`); how the port
+ *   makes its format from a case's options, with the library's refusals or with the reader's own
+ *   caller refusals; its standard format; its reads, writes and checks, each by the name of the
+ *   member the reader calls, with how its answer is held to a case; the library's refusal in what
+ *   a read or a write threw, as a {@link PortRefusal}; how the port's value is made from a case's
+ *   `value`, and the value read as a case states one; the texts about a range, and whether its
+ *   reads take octets; and, where the README says so, the options of a read again, the run of
+ *   digits a text holds and the default of the option that bounds it.
+ * - `declared`: the capabilities the port lacks, as the hub's `docs/differences.md` states them.
+ * - `own`: what in a case marks each capability of the hub's own.
+ * - `differences`: the cases the port answers otherwise, each with the hub's issue.
+ * - `counts`: what the suite comes to at the pin: the cases run, those each declaration skips,
+ *   and how many times each entry point is asked over the suite.
+ * - `limitBounds`: the figure a limit refusal of the port carries for each limit, as the README's
+ *   list of limits states it in words.
+ *
+ * Everything else the README states, the reader reads from it: the version, the limits, the
+ * defaults and ceilings of `max_length`, the writer's reasons and options, the bounds of a run of
+ * digits and of a text's exact value, the constraints no write breaks and the capabilities. A
+ * README of another version, or one whose sections do not hold the adapter's formats, is refused
+ * inside {@link openHub}, which every test of a suite goes through.
+ *
+ * The name the reader records for each question is the name of the member it calls, read from
+ * the format by that name ({@link callMember}). A JavaScript string holds a lone surrogate, so a
+ * text written as an array of code points is read to the string of those code points and asked.
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -47,12 +65,22 @@ export const LENGTH_CONSTRAINTS: readonly string[] = ['min_length', 'max_length'
 /** The line of a hub's README that states the version its cases are written to. */
 const VERSION_LINE = /^The cases are written to version (\d+) of the case format\.$/mu;
 const COMMON_BEGIN = '<!-- common: begin -->';
+const COMMON_END = '<!-- common: end -->';
 
 /** A JSON value of a case: `null` appears nowhere in a suite. */
 export type Json = string | number | boolean | readonly Json[] | { readonly [key: string]: Json };
 
-/** What a hub's README lists for one format, which a case naming anything else breaches. */
-export interface Format {
+/** A case's options, or any the reader makes of them. */
+export type Options = Readonly<Record<string, Json>>;
+
+/** A text a read is given: a string, or octets. */
+export type Text = string | Uint8Array;
+
+/**
+ * What a hub's README lists for one format, which a case naming anything else breaches, as the
+ * adapter gives it ({@link FormatAdapter.listing}).
+ */
+export interface Listing {
   /** The options a case of the format may set. */
   readonly options: readonly string[];
   /**
@@ -63,28 +91,36 @@ export interface Format {
   /** The constraints a refusal may name: options, and rules no option sets. */
   readonly constraints: readonly string[];
   /**
-   * Those of {@link constraints} that are on the text, which is refused for one whether or not it is
-   * of the format. No value is judged by one ({@link asksJudgement}).
+   * Those of {@link constraints} that are on the text, which is refused for one whether or not it
+   * is of the format. No value is read again for one.
    */
   readonly textConstraints?: readonly string[];
+  /**
+   * The lengths of two units: each counts the text in one read and the value written out in
+   * another (Indexes and lengths).
+   */
+  readonly twoUnitLengths?: readonly string[];
   /** Whether an accepted case holds the text written for the value read. */
   readonly writes: boolean;
   /**
-   * The format's writer's reasons, the rows of the README's `## The writer's reasons` that name it,
-   * a reason of a read too or not. Only a `value` may be refused for one that is no reason of a
-   * read, and a `value` refused for one marks the capability of its name.
+   * Whether the format's value holds its text as given, so that no case holds `written` or
+   * `value`, and the write of the value read is asked as the write of that text (A write of a
+   * text).
    */
-  readonly writerReasons?: readonly string[];
-  /**
-   * The rows of the README's `## The writer's options` that name the format: the options a `value`
-   * may hold and mark no `write_options`.
-   */
-  readonly writerOptions?: readonly string[];
+  readonly writesByText?: boolean;
   /**
    * Whether the format answers only whether a text is of it: its `accepted` is `true` or
    * `false`, and its `refused` is only ever the options.
    */
   readonly answersWhether?: boolean;
+}
+
+/** A format as the reader holds a case to it: its listing, and what the README's tables add. */
+export interface Format extends Listing {
+  /** The rows of `## The writer's reasons` that name the format. */
+  readonly writerReasons: readonly string[];
+  /** The rows of `## The writer's options` that name the format. */
+  readonly writerOptions: readonly string[];
 }
 
 /**
@@ -108,7 +144,7 @@ export interface Refusal {
 export interface HubCase {
   readonly id: string;
   readonly format: string;
-  readonly options?: Readonly<Record<string, Json>>;
+  readonly options?: Options;
   readonly input?: string;
   readonly octets?: Uint8Array;
   readonly value?: Json;
@@ -117,93 +153,172 @@ export interface HubCase {
   readonly written?: string;
 }
 
-/**
- * Whether the judgement of a value by the options is asked of a case that states a text: of one
- * accepted, and of one refused for a constraint on the value it reads to.
- */
-export function asksJudgement(c: HubCase, format: Format): boolean {
-  if (c.refused === undefined) return c.accepted !== undefined;
-  const { constraint } = c.refused;
-  return constraint !== undefined && format.textConstraints?.includes(constraint) !== true;
-}
+// ── the adapter ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * The case as the read that answers the value the judgement is asked of is made from it: with every
- * option taken away that names a constraint on a value. One on the text stays, since the text of a
- * case that asks for the judgement has met it.
+ * The kinds of a refusal of the port (The kind of a write's refusal): its syntax refusal of a
+ * reason, its limit refusal, its constraint refusal, and its refusal for a value it cannot write.
  */
-export function withoutConstraints(c: HubCase, format: Format): HubCase {
-  const kept = Object.entries(c.options ?? {}).filter(
-    ([option]) =>
-      !format.constraints.includes(option) || format.textConstraints?.includes(option) === true,
-  );
-  return { ...c, options: Object.fromEntries(kept) };
+export type RefusalKind = 'syntax' | 'limit' | 'constraint' | 'unwritable';
+
+/** The library's refusal, or a caller's, as the adapter reads it from what was thrown. */
+export interface PortRefusal {
+  readonly kind: RefusalKind;
+  /** The reason; the constraint or the limit as the port names it, in its own casing. */
+  readonly name: string;
+  /** The index, in the port's units of what it was given, or absent where it names none. */
+  readonly index?: number;
+  /** A length's count, absent where the port's refusal carries the absent figure. */
+  readonly count?: number;
+  /** The figure the length or the limit was held to, where the refusal carries one. */
+  readonly bound?: number | bigint;
+  /** Whether the reader's own caller refusal made it, and not the library's. */
+  readonly caller: boolean;
 }
 
-/** What a case asks that a port may be unable to be asked, the first of the contract's two. */
-export const OCTETS_CAPABILITY = 'octets';
-/** A text that is no sequence of Unicode scalar values. */
-export const LONE_SURROGATES_CAPABILITY = 'lone_surrogates';
+/** One read of a format, by the name of the member the reader calls. */
+export interface ReadEntry {
+  /** The member of the format called, and the name the reader records. */
+  readonly name: string;
+  /**
+   * `raising` refuses by throwing, `quiet` answers `undefined`, `whether` answers a boolean, and
+   * `refusal` answers why and where as data, or `undefined` of a text accepted.
+   */
+  readonly kind: 'raising' | 'quiet' | 'whether' | 'refusal';
+  /** Arguments given between the text and the range: a value function. */
+  readonly extra?: readonly unknown[];
+  /** Whether the read takes a range `from`, `to` after the text and {@link extra}. */
+  readonly ranged?: boolean;
+  /** The read's answer as a case states it; the value read as a case's value by default. */
+  readonly answer?: (answer: unknown) => Json;
+  /** What a case's `accepted` asks of {@link answer}, of the text read; `accepted` by default. */
+  readonly expected?: (accepted: Json, text: string) => Json;
+  /** Of a `refusal` read, the refusal its answer states. */
+  readonly refusal?: (answer: object) => PortRefusal | undefined;
+  /** Of a read that answers where it ended, that end, an index into what it was given. */
+  readonly end?: (answer: unknown) => number;
+}
+
+/** Where a write into a sink, or into octets, writes. */
+export type Place =
+  { readonly sink: unknown } | { readonly destination: Uint8Array; readonly offset: number };
+
+/** One write of a format, and its check, by the names of the members the reader calls. */
+export interface WriteEntry {
+  readonly name: string;
+  /** The member that answers whether {@link name} would write, where the format has one. */
+  readonly check?: string;
+  /**
+   * What the write answers: the text (`text`, the default), nothing, appending to a sink the
+   * reader gives (`sink`), or the end of what it wrote into octets the reader gives (`octets`).
+   */
+  readonly into?: 'text' | 'sink' | 'octets';
+  /**
+   * The arguments of the write of a value, `fields` as a case states one and `held` the port's,
+   * with the place it writes into; `undefined` where the write's host type cannot hold the value
+   * exactly, which is then no question of this write (A host type that holds less than the value).
+   */
+  readonly args: (fields: Json, held: unknown, place?: Place) => readonly unknown[] | undefined;
+  /** The arguments of the check; those of the write, with no place, by default. */
+  readonly checkArgs?: (fields: Json, held: unknown) => readonly unknown[] | undefined;
+}
+
+/** A sink a write appends to: made holding a text, and read back. */
+export interface SinkAdapter {
+  readonly make: (prefix: string) => unknown;
+  readonly text: (sink: unknown) => string;
+}
+
+/** The judgement of a value by the options, by the name of the member the reader calls. */
+export interface JudgementEntry {
+  readonly name: string;
+  readonly args: (held: unknown) => readonly unknown[];
+  /** The constraint the answer names, as the port names it, or `undefined` where none. */
+  readonly broken: (answer: unknown) => string | undefined;
+}
+
+/** What one format of a library gives the reader. */
+export interface FormatAdapter {
+  readonly listing: Listing;
+  /** The name a difference states the format made of a case's options under. */
+  readonly factory: string;
+  /**
+   * The port's format of `options`, a case's or none, with the library's refusals, or with the
+   * reader's caller refusals where `caller` is set, whose errors {@link refusal} reads with
+   * `caller` set. Throws where the options make no format.
+   */
+  readonly make: (options: Options | undefined, caller: boolean) => object;
+  /**
+   * The format of no option the library holds, asked beside the one made where a case sets none.
+   */
+  readonly standard?: { readonly name: string; readonly format: object };
+  /** Whether what making threw is the port's refusal of the options. */
+  readonly refusesOptions: (thrown: unknown) => boolean;
+  /** The judgement of options without making a format: whether they make none. */
+  readonly violations?: {
+    readonly name: string;
+    readonly refuses: (options: Options | undefined) => boolean;
+  };
+  readonly reads: readonly ReadEntry[];
+  readonly writes?: readonly WriteEntry[];
+  /** The write of a text, and its check. */
+  readonly writeText?: { readonly name: string; readonly check?: string };
+  readonly judgement?: JudgementEntry;
+  /** The members of the format no question asks, each with why. */
+  readonly unasked?: Readonly<Record<string, string>>;
+  /** The library's refusal, or the reader's caller refusal, in what was thrown. */
+  readonly refusal: (thrown: unknown) => PortRefusal | undefined;
+  /** The port's value of a case's `value`, which may be one no read gives. */
+  readonly value?: (fields: Json) => unknown;
+  /** The read whose answer is the value written; the first raising read by default. */
+  readonly valueRead?: string;
+  /** The value a read answered, as a case's `value` states one. */
+  readonly valueFields?: (held: unknown) => Json;
+  /** A case's `accepted` as its `value` would state it; the same by default. */
+  readonly acceptedValue?: (accepted: Json) => Json;
+  /** The options of a read again, once each that names a constraint on the value is left out. */
+  readonly readAgain?: (options: Options) => Options;
+  /** Characters about a text, such as would continue a form, that a range is read from among. */
+  readonly around: { readonly before: string; readonly after: string };
+  /**
+   * Whether the format's reads take octets, as a port may not: where they do not, an input is
+   * asked as a string alone, and the port declares `octets` for the cases that hold octets. They
+   * take them by default.
+   */
+  readonly readsOctets?: boolean;
+  readonly sink?: SinkAdapter;
+  /** The length of the run of digits that `option` bounds in `text`, where the format has one. */
+  readonly digitRun?: (option: string, text: string) => number | undefined;
+  /**
+   * The figure an option holds where a case does not set it, as the README states it, for an
+   * option that bounds a run of digits or the value: the bound a refusal for it then carries.
+   */
+  readonly optionDefault?: (option: string) => number | undefined;
+  /** What else a case asks of the library beside its format, each difference a string. */
+  readonly more?: (c: HubCase) => readonly string[];
+  /** What {@link more} asks of a case, by the names it tells {@link noteAsked}. */
+  readonly moreRequired?: (c: HubCase) => readonly string[];
+}
+
+/** A library as the reader asks it: see this file's header. */
+export interface Adapter {
+  readonly hub: string;
+  readonly formats: Readonly<Record<string, FormatAdapter>>;
+  readonly declared?: Declarations;
+  readonly own?: OwnCapabilities;
+  readonly differences?: Differences;
+  readonly counts: Counts;
+  readonly limitBounds?: (
+    format: string,
+    limit: string,
+    negative: boolean,
+  ) => readonly (number | bigint)[];
+}
 
 /**
  * A capability of a hub's own, as its README states it: what in a case's content marks it.
  */
 export type OwnCapabilities = Readonly<Record<string, (c: HubCase) => boolean>>;
-
-/** A `value` holding an option that is no writer's option of its format. */
-export const WRITE_OPTIONS_CAPABILITY = 'write_options';
-/** A `value` refused: a capability of an answer. */
-export const WRITE_REASONS_CAPABILITY = 'write_reasons';
-/** A refusal holding `count`: a capability of an answer. */
-export const COUNT_CAPABILITY = 'count';
-
-/**
- * The capabilities a case of `format` marks by its content: `octets` where it holds octets,
- * `lone_surrogates` where any text of it holds a lone surrogate, a writer's reason, named as the
- * reason is, where it is a value refused for that reason, `write_options` where it is a value
- * holding an option that is no writer's option, `write_reasons` where it is a value refused,
- * `count` where its refusal holds a count, and each of the hub's own that `own` says it marks.
- */
-export function capabilitiesOf(
-  c: HubCase,
-  format: Format,
-  own: OwnCapabilities = {},
-): readonly string[] {
-  const marks: string[] = [];
-  if (c.octets !== undefined) marks.push(OCTETS_CAPABILITY);
-  if (
-    [c.input, c.written, c.value, c.accepted, c.options].some(
-      (member) => member !== undefined && holdsLoneSurrogate(member),
-    )
-  ) {
-    marks.push(LONE_SURROGATES_CAPABILITY);
-  }
-  // Only a writer's reason marks a capability: a value refused for a reason of a read alone marks
-  // none.
-  const reason = c.refused?.reason;
-  if (c.value !== undefined && reason !== undefined && format.writerReasons?.includes(reason)) {
-    marks.push(reason);
-  }
-  if (
-    c.value !== undefined &&
-    Object.keys(c.options ?? {}).some((option) => format.writerOptions?.includes(option) !== true)
-  ) {
-    marks.push(WRITE_OPTIONS_CAPABILITY);
-  }
-  if (c.value !== undefined && c.refused !== undefined) marks.push(WRITE_REASONS_CAPABILITY);
-  if (c.refused?.count !== undefined) marks.push(COUNT_CAPABILITY);
-  for (const [capability, marked] of Object.entries(own)) {
-    if (marked(c)) marks.push(capability);
-  }
-  return marks;
-}
-
-function holdsLoneSurrogate(value: Json): boolean {
-  if (typeof value === 'string') return hasLoneSurrogate(value);
-  if (Array.isArray(value)) return (value as readonly Json[]).some(holdsLoneSurrogate);
-  if (typeof value === 'object') return Object.values(value).some(holdsLoneSurrogate);
-  return false;
-}
 
 /**
  * The capabilities a port declares it lacks, each with why. A reader skips exactly the cases
@@ -211,63 +326,23 @@ function holdsLoneSurrogate(value: Json): boolean {
  */
 export type Declarations = Readonly<Record<string, string>>;
 
-/** Judges one case against the library, answering what differed, empty where the case holds. */
-export type Judge = (c: HubCase) => readonly string[];
+/**
+ * The cases on which this library answers otherwise than the suite, by id, each with why: the
+ * hub's issue that states the difference. Such a case must differ. One that comes to hold fails,
+ * so that the list never outlives its reason.
+ */
+export type Differences = Readonly<Record<string, string>>;
 
-/** A fault of the suite: a breach of the contract, in a file or in the directory. */
-export interface Fault {
-  readonly file: string;
-  readonly fault: string;
-}
-
-/** A case that failed: its id, and each thing that differed. */
-export interface Failure {
-  readonly id: string;
-  readonly differences: readonly string[];
-}
-
-/** One file of a suite: its well-formed cases, and its faults. */
-export interface SuiteFile {
-  readonly name: string;
-  readonly cases: readonly HubCase[];
-  readonly faults: readonly Fault[];
-}
-
-/** A suite as read: its files, and the faults of the directory itself. */
-export interface Suite {
-  readonly directory: string;
-  readonly files: readonly SuiteFile[];
-  readonly faults: readonly Fault[];
-}
-
-/** What a reader reports of a suite. */
-export interface Report {
-  readonly directory: string;
-  readonly files: number;
+/**
+ * What a suite comes to at the commit pinned: the cases judged, those that each capability the
+ * port declares it lacks takes from them, by its name, and how many times over the suite the
+ * reader asked each entry point, as {@link noteAsked} names it.
+ */
+export interface Counts {
   readonly run: number;
-  readonly passed: number;
-  /** Cases skipped, each marked by a capability the port declares it lacks. */
-  readonly skipped: number;
-  /** The declared capabilities that mark no case of the suite, each of which fails the reader. */
-  readonly idle: readonly string[];
-  readonly failures: readonly Failure[];
-  readonly faults: readonly Fault[];
+  readonly skipped: Readonly<Record<string, number>>;
+  readonly asked: Readonly<Record<string, number>>;
 }
-
-const CASE_KEYS = [
-  'id',
-  'format',
-  'options',
-  'input',
-  'octets',
-  'value',
-  'refused',
-  'accepted',
-  'written',
-] as const;
-const REFUSAL_KEYS = ['reason', 'index', 'constraint', 'count', 'options'] as const;
-const NAME = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/u;
-const OCTETS = /^([0-9a-f]{2})*$/u;
 
 // ── finding a hub ───────────────────────────────────────────────────────────────────────────
 
@@ -303,26 +378,85 @@ export function hubCases(
       return { directory };
     }
   }
+  const looked = candidates.map((c) => join(c, 'conformance', 'cases')).join(' or ');
   return {
     missing:
-      `${hub}'s suite is not at ${candidates.map((c) => join(c, 'conformance', 'cases')).join(' or ')}: ` +
-      `run scripts/fetch-references.sh, or set ${variable} to the hub's checkout, or LTR8_HUBS ` +
-      'to the directory holding the hubs',
+      `${hub}'s suite is not at ${looked}: run scripts/fetch-references.sh, or set ${variable} ` +
+      "to the hub's checkout, or LTR8_HUBS to the directory holding the hubs",
   };
 }
 
-// ── reading a suite ─────────────────────────────────────────────────────────────────────────
+// ── the README ──────────────────────────────────────────────────────────────────────────────
+
+/** A fault of the suite: a breach of the contract, in a file, the README or the directory. */
+export interface Fault {
+  readonly file: string;
+  readonly fault: string;
+}
+
+/** A refusal the hub's README lists as a limit, and the formats whose refusal it is a limit of. */
+export interface ListedLimit {
+  /** The reason or the constraint, as a case states it. */
+  readonly refusal: string;
+  readonly reads: readonly string[];
+}
 
 /**
- * The version of the case format the README in `directory` states its cases are written to, or
- * the fault that refuses the suite: no README, no line stating a version before the contract, or
- * a version this reader does not read.
+ * A row of the README's table of each `max_length`'s default and ceiling: its formats, and the
+ * options a case sets for the row to be its own.
  */
-export function suiteVersion(directory: string): number | Fault {
-  const path = join(directory, 'README.md');
+export interface LengthDefault {
+  readonly formats: readonly string[];
+  readonly with: readonly string[];
+  readonly default: number;
+  readonly ceiling: number;
+}
+
+/** A row of `## The bounds of a run of digits`. */
+export interface DigitBound {
+  readonly option: string;
+  readonly formats: readonly string[];
+  readonly reason: string;
+}
+
+/** A row of a table of options or constraints and the formats each is of. */
+export interface OfRow {
+  readonly name: string;
+  readonly formats: readonly string[];
+}
+
+/** What the README states outside the contract that a reader reads. */
+export interface Readme {
+  readonly version: number;
+  readonly limits: readonly ListedLimit[];
+  readonly lengthDefaults: readonly LengthDefault[];
+  readonly writerReasons: readonly OfRow[];
+  readonly writerOptions: readonly OfRow[];
+  readonly digitBounds: readonly DigitBound[];
+  readonly exactBounds: readonly OfRow[];
+  readonly unbroken: readonly OfRow[];
+  readonly capabilities: ReadonlyMap<string, number>;
+}
+
+const NO_LIMIT = 'No refusal of this library is a limit.';
+const NO_WRITER_REASON = "No format of this library has a writer's reason.";
+const NO_WRITER_OPTION = "No option of this library is a writer's.";
+export const LIMITS_HEADING = 'The limits';
+export const WRITER_REASONS_HEADING = "The writer's reasons";
+export const WRITER_OPTIONS_HEADING = "The writer's options";
+export const DIGIT_BOUNDS_HEADING = 'The bounds of a run of digits';
+export const EXACT_BOUNDS_HEADING = "The bounds of a text's exact value";
+export const UNBROKEN_HEADING = 'The constraints no write breaks';
+export const CAPABILITIES_HEADING = 'The capabilities';
+
+/**
+ * The version of the case format the README text states its cases are written to, or the fault
+ * that refuses the suite: no line stating a version before the contract, or a version this reader
+ * does not read. `undefined` text is a README that is not there.
+ */
+export function versionOf(text: string | undefined): number | Fault {
   const reads = `this reader reads version ${VERSIONS.join(', ')}`;
-  if (!existsSync(path)) return { file: 'README.md', fault: `there is none, and ${reads}` };
-  const text = readFileSync(path, 'utf8');
+  if (text === undefined) return { file: 'README.md', fault: `there is none, and ${reads}` };
   const begin = text.indexOf(COMMON_BEGIN);
   const stated = VERSION_LINE.exec(begin < 0 ? text : text.slice(0, begin));
   if (stated === null) {
@@ -334,81 +468,43 @@ export function suiteVersion(directory: string): number | Fault {
     : { file: 'README.md', fault: `states version ${String(version)}, and ${reads}` };
 }
 
-/** A refusal the hub's README lists as a limit, and the formats whose refusal it is a limit of. */
-export interface ListedLimit {
-  /** The reason or the constraint, as a case states it. */
-  readonly refusal: string;
-  readonly reads: readonly string[];
+/** The README of `directory`'s text, or `undefined` where it has none. */
+function readmeText(directory: string): string | undefined {
+  const path = join(directory, 'README.md');
+  return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
 }
 
-/** What the README says in place of the table of limits where the library has none. */
-const NO_LIMIT = 'No refusal of this library is a limit.';
-
-/**
- * The limits the README in `directory` lists under `## The limits`, outside the contract, which
- * its `## A limit` lays out: a row of the table headed `Refusal`, `Reads`, `What it holds` and
- * `Bound` for each, or none where the section says {@link NO_LIMIT}. The other table of the
- * section, of each `max_length`'s ceiling, lists no limit. A README with no such section, whose
- * section holds neither or both, or whose table has no row, is the suite's fault.
- */
-export function suiteLimits(directory: string): readonly ListedLimit[] | Fault {
-  const text = readFileSync(join(directory, 'README.md'), 'utf8');
-  const begin = text.indexOf('\n## The limits\n');
-  if (begin < 0) return { file: 'README.md', fault: 'has no section The limits' };
-  const after = text.slice(begin + 1);
-  const end = after.search(/\n(## |<!-- common)/u);
-  const lines = (end < 0 ? after : after.slice(0, end)).split('\n');
-  const header = lines.findIndex((line) => /^\| *Refusal *\| *Reads *\|/u.test(line));
-  const none = lines.includes(NO_LIMIT);
-  if (header < 0) {
-    return none ? [] : { file: 'README.md', fault: `lists no limit and does not say: ${NO_LIMIT}` };
-  }
-  if (none) return { file: 'README.md', fault: `lists limits and says: ${NO_LIMIT}` };
-  const limits: ListedLimit[] = [];
-  for (const line of lines.slice(header + 2)) {
-    if (!line.startsWith('|')) break;
-    const [refusal, reads] = line
-      .split('|')
-      .slice(1, 3)
-      .map((cell) => cell.trim());
-    limits.push({
-      refusal: (refusal ?? '').replace(/`/gu, ''),
-      reads: (reads ?? '').split(',').map((format) => format.trim().replace(/`/gu, '')),
-    });
-  }
-  return limits.length > 0
-    ? limits
-    : { file: 'README.md', fault: 'has a table of limits with no row' };
+/** The README's text outside the contract's markers. */
+function outsideContract(text: string): string {
+  const begin = text.indexOf(COMMON_BEGIN);
+  const end = text.indexOf(COMMON_END);
+  return begin < 0 || end < 0 ? text : text.slice(0, begin) + text.slice(end);
 }
 
-/**
- * The rows of the table under `heading` in the README in `directory`, outside the contract, each
- * row its cells with their backquotes taken away, a cell of several names, `` `a`, `b` ``, split
- * at its commas; or none where the section says `none` in place of a table. A README with no such
- * section, or whose section holds neither a table nor `none`, or both, is the suite's fault.
- */
-export function suiteTable(
-  directory: string,
-  heading: string,
-  none?: string,
-): readonly (readonly (readonly string[])[])[] | Fault {
-  const text = readFileSync(join(directory, 'README.md'), 'utf8');
-  const common = text.indexOf(COMMON_BEGIN);
-  const ending = text.indexOf('<!-- common: end -->');
-  const outside = common < 0 || ending < 0 ? text : text.slice(0, common) + text.slice(ending);
+/** The lines of the section under `## heading`, outside the contract, or `undefined`. */
+function sectionLines(text: string, heading: string): readonly string[] | undefined {
+  const outside = `\n${outsideContract(text)}`;
   const begin = outside.indexOf(`\n## ${heading}\n`);
-  if (begin < 0) return { file: 'README.md', fault: `has no section ${heading}` };
+  if (begin < 0) return undefined;
   const after = outside.slice(begin + 1);
   const end = after.search(/\n## /u);
-  const lines = (end < 0 ? after : after.slice(0, end)).split('\n');
-  const header = lines.findIndex((line) => line.startsWith('|'));
-  const said = none !== undefined && lines.includes(none);
-  if (header < 0) {
-    return said ? [] : { file: 'README.md', fault: `its section ${heading} has no table` };
-  }
-  if (said) return { file: 'README.md', fault: `its section ${heading} has a table and says none` };
+  return (end < 0 ? after : after.slice(0, end)).split('\n');
+}
+
+/** A table's rows: each cell its names in backquotes, or its text where it holds none. */
+export type Rows = readonly (readonly (readonly string[])[])[];
+
+/** The rows of the first table of `lines` from `from` on, or `undefined` where there is none. */
+function tableRows(
+  lines: readonly string[],
+  from = 0,
+): { readonly rows: Rows; readonly end: number } | undefined {
+  const header = lines.findIndex((line, at) => at >= from && line.startsWith('|'));
+  if (header < 0) return undefined;
   const rows: (readonly (readonly string[])[])[] = [];
-  for (const line of lines.slice(header + 2)) {
+  let at = header + 2;
+  for (; at < lines.length; at++) {
+    const line = lines[at] ?? '';
     if (!line.startsWith('|')) break;
     rows.push(
       line
@@ -421,17 +517,333 @@ export function suiteTable(
         ),
     );
   }
-  return rows;
+  return { rows, end: at };
 }
 
 /**
- * Reads every file of the suite in `directory`, holding each to the contract. `formats` is what
- * the hub's README lists, by format. A suite of a version this reader does not read is its
- * fault alone, and no file of it is read.
+ * The rows of the table under `heading` in the README text, outside the contract, each row its
+ * cells with their backquotes taken away, a cell of several names split into them; or none where
+ * the section says `none` in place of a table. With `optional`, a README with no such section has
+ * none. A README with no such section otherwise, or whose section holds neither a table nor
+ * `none`, or both, or a table of no row, is the suite's fault.
  */
-export function readSuite(directory: string, formats: Readonly<Record<string, Format>>): Suite {
-  const version = suiteVersion(directory);
-  if (typeof version !== 'number') return { directory, files: [], faults: [version] };
+export function tableOf(
+  text: string,
+  heading: string,
+  none?: string,
+  optional = false,
+): Rows | Fault {
+  const lines = sectionLines(text, heading);
+  if (lines === undefined) {
+    return optional ? [] : { file: 'README.md', fault: `has no section ${heading}` };
+  }
+  const table = tableRows(lines);
+  const said = none !== undefined && lines.includes(none);
+  if (table === undefined) {
+    return said ? [] : { file: 'README.md', fault: `its section ${heading} has no table` };
+  }
+  if (said) return { file: 'README.md', fault: `its section ${heading} has a table and says none` };
+  if (table.rows.length === 0) {
+    return { file: 'README.md', fault: `its section ${heading} has a table with no row` };
+  }
+  return table.rows;
+}
+
+/** The rows of a table of names and the formats of each, the first cell one name or more. */
+function ofRows(rows: Rows): readonly OfRow[] {
+  return rows.flatMap((row) => (row[0] ?? []).map((name) => ({ name, formats: row[1] ?? [] })));
+}
+
+/**
+ * The limits the README lists under `## The limits`: a row of the table headed `Refusal`, `Reads`,
+ * `What it holds` and `Bound` for each, or none where the section says so; and the second table,
+ * of each `max_length`'s default and ceiling, each eight times its default.
+ */
+export function limitsOf(
+  text: string,
+):
+  | { readonly limits: readonly ListedLimit[]; readonly lengthDefaults: readonly LengthDefault[] }
+  | Fault {
+  const lines = sectionLines(text, LIMITS_HEADING);
+  if (lines === undefined) return { file: 'README.md', fault: `has no section ${LIMITS_HEADING}` };
+  const header = lines.findIndex((line) => /^\| *Refusal *\| *Reads *\|/u.test(line));
+  const none = lines.includes(NO_LIMIT);
+  if (header < 0 && !none) {
+    return { file: 'README.md', fault: `lists no limit and does not say: ${NO_LIMIT}` };
+  }
+  if (header >= 0 && none) {
+    return { file: 'README.md', fault: `lists limits and says: ${NO_LIMIT}` };
+  }
+  const limits: ListedLimit[] = [];
+  let after = 0;
+  if (header >= 0) {
+    const table = tableRows(lines, header);
+    for (const row of table?.rows ?? []) {
+      limits.push({ refusal: row[0]?.[0] ?? '', reads: row[1] ?? [] });
+    }
+    if (limits.length === 0) {
+      return { file: 'README.md', fault: 'has a table of limits with no row' };
+    }
+    after = table?.end ?? header;
+  }
+  const lengthDefaults: LengthDefault[] = [];
+  const ceilings = lines.findIndex(
+    (line, at) => at >= after && line.startsWith('| `max_length` of'),
+  );
+  if (ceilings >= 0) {
+    for (const line of lines.slice(ceilings + 2)) {
+      if (!line.startsWith('|')) break;
+      const [first = '', standing = '', ceiling = ''] = line.split('|').slice(1, -1);
+      const [formats = '', withs = ''] = first.split(/\bwith\b/u);
+      const names = (cell: string) => [...cell.matchAll(/`([^`]*)`/gu)].map((m) => m[1] ?? '');
+      const figure = (cell: string) => Number(cell.trim().replace(/,/gu, ''));
+      const row = {
+        formats: names(formats),
+        with: names(withs),
+        default: figure(standing),
+        ceiling: figure(ceiling),
+      };
+      if (!Number.isSafeInteger(row.default) || !Number.isSafeInteger(row.ceiling)) {
+        return { file: 'README.md', fault: `a row of the ceilings of max_length is ${line}` };
+      }
+      if (row.ceiling !== 8 * row.default) {
+        return { file: 'README.md', fault: `a ceiling of max_length is not eight times ${line}` };
+      }
+      lengthDefaults.push(row);
+    }
+  }
+  return { limits, lengthDefaults };
+}
+
+/**
+ * The README of `directory`, read: its version first, and no other section where that is not one
+ * this reader reads; then each section outside the contract a reader reads. Each fault found is
+ * the suite's.
+ */
+export function readReadme(directory: string): Readme | readonly Fault[] {
+  const text = readmeText(directory);
+  const version = versionOf(text);
+  if (typeof version !== 'number') return [version];
+  if (text === undefined) return [{ file: 'README.md', fault: 'there is none' }];
+  const faults: Fault[] = [];
+  const table = (heading: string, none?: string, optional = false): Rows => {
+    const read = tableOf(text, heading, none, optional);
+    if ('fault' in read) {
+      faults.push(read);
+      return [];
+    }
+    return read;
+  };
+  const limits = limitsOf(text);
+  if ('fault' in limits) faults.push(limits);
+  const digitBounds = table(DIGIT_BOUNDS_HEADING, undefined, true).map((row) => ({
+    option: row[0]?.[0] ?? '',
+    formats: row[1] ?? [],
+    reason: row[2]?.[0] ?? '',
+  }));
+  const capabilities = new Map<string, number>();
+  const section = sectionLines(text, CAPABILITIES_HEADING);
+  if (section === undefined) {
+    faults.push({ file: 'README.md', fault: `has no section ${CAPABILITIES_HEADING}` });
+  } else {
+    for (const line of section) {
+      const row = /^\| `([A-Za-z0-9_]+)` \| ([0-9,]+) \|/u.exec(line);
+      if (row !== null) capabilities.set(row[1] ?? '', Number((row[2] ?? '').replace(/,/gu, '')));
+    }
+    for (const answer of ANSWERS) {
+      if (!capabilities.has(answer)) {
+        faults.push({ file: 'README.md', fault: `its capabilities have no row of ${answer}` });
+      }
+    }
+  }
+  const readme: Readme = {
+    version,
+    limits: 'fault' in limits ? [] : limits.limits,
+    lengthDefaults: 'fault' in limits ? [] : limits.lengthDefaults,
+    writerReasons: ofRows(table(WRITER_REASONS_HEADING, NO_WRITER_REASON)),
+    writerOptions: ofRows(table(WRITER_OPTIONS_HEADING, NO_WRITER_OPTION)),
+    digitBounds,
+    exactBounds: ofRows(table(EXACT_BOUNDS_HEADING, undefined, true)),
+    unbroken: ofRows(table(UNBROKEN_HEADING, undefined, true)),
+    capabilities,
+  };
+  return faults.length > 0 ? faults : readme;
+}
+
+/** The formats as the reader holds cases to them: each listing with the README's tables. */
+export function formatsOf(
+  listings: Readonly<Record<string, Listing>>,
+  readme: Readme,
+): Readonly<Record<string, Format>> {
+  const of = (rows: readonly OfRow[], format: string) =>
+    rows.filter((row) => row.formats.includes(format)).map((row) => row.name);
+  return Object.fromEntries(
+    Object.entries(listings).map(([name, listing]) => [
+      name,
+      {
+        ...listing,
+        writerReasons: of(readme.writerReasons, name),
+        writerOptions: of(readme.writerOptions, name),
+      },
+    ]),
+  );
+}
+
+/**
+ * Where the README's tables and the formats part: a table that names a format the library has
+ * not, a writer's option, a bound of a run of digits or of an exact value that is no option of its
+ * format, a reason of a run of digits that is no reason of its format, a constraint no write
+ * breaks that is no constraint of its format, a limit that is neither a reason nor a constraint of
+ * a format it reads or is a writer's reason alone, and a format with a `max_length` that has no
+ * row of a default.
+ */
+export function readmeFaults(
+  readme: Readme,
+  formats: Readonly<Record<string, Format>>,
+): readonly Fault[] {
+  const faults: string[] = [];
+  const known = (format: string, table: string): Format | undefined => {
+    const found = formats[format];
+    if (found === undefined) faults.push(`its table ${table} names the format ${format}`);
+    return found;
+  };
+  const options = (rows: readonly OfRow[], heading: string, what: string) => {
+    for (const row of rows) {
+      for (const f of row.formats) {
+        const format = known(f, heading);
+        if (format !== undefined && !format.options.includes(row.name)) {
+          faults.push(`its ${what} ${row.name} is no option of ${f}`);
+        }
+      }
+    }
+  };
+  for (const row of readme.writerReasons) {
+    for (const f of row.formats) known(f, WRITER_REASONS_HEADING);
+  }
+  options(readme.writerOptions, WRITER_OPTIONS_HEADING, "writer's option");
+  options(readme.exactBounds, EXACT_BOUNDS_HEADING, "bound of a text's exact value");
+  for (const row of readme.digitBounds) {
+    for (const f of row.formats) {
+      const format = known(f, DIGIT_BOUNDS_HEADING);
+      if (format === undefined) continue;
+      if (!format.options.includes(row.option)) {
+        faults.push(`its bound of a run of digits ${row.option} is no option of ${f}`);
+      }
+      if (format.reasons[row.reason] === undefined) {
+        faults.push(`its reason of a run of digits ${row.reason} is no reason of ${f}`);
+      }
+    }
+  }
+  for (const row of readme.unbroken) {
+    for (const f of row.formats) {
+      const format = known(f, UNBROKEN_HEADING);
+      if (format !== undefined && !format.constraints.includes(row.name)) {
+        faults.push(`its constraint no write breaks ${row.name} is no constraint of ${f}`);
+      }
+    }
+  }
+  for (const limit of readme.limits) {
+    for (const f of limit.reads) {
+      const format = known(f, LIMITS_HEADING);
+      if (format === undefined) continue;
+      const isReason = format.reasons[limit.refusal] !== undefined;
+      if (!isReason && !format.constraints.includes(limit.refusal)) {
+        faults.push(`its limit ${limit.refusal} is neither a reason nor a constraint of ${f}`);
+      }
+      if (!isReason && format.writerReasons.includes(limit.refusal)) {
+        faults.push(`its limit ${limit.refusal} is a writer's reason of ${f} alone`);
+      }
+    }
+  }
+  for (const row of readme.lengthDefaults) {
+    for (const f of row.formats) known(f, LIMITS_HEADING);
+  }
+  for (const [name, format] of Object.entries(formats)) {
+    const plain = readme.lengthDefaults.some(
+      (row) => row.formats.includes(name) && row.with.length === 0,
+    );
+    if (format.options.includes('max_length') && !plain) {
+      faults.push(`its ceilings of max_length have no row of ${name}`);
+    }
+  }
+  return faults.map((fault) => ({ file: 'README.md', fault }));
+}
+
+/**
+ * The figure `length` holds a text of `format` to under `options`: the option as set, or the
+ * README's default of `max_length`, of the row whose options the case all sets, the row of most
+ * options first. `undefined` where the length is unset and has no default.
+ */
+export function lengthBound(
+  readme: Readme,
+  format: string,
+  options: Options | undefined,
+  length: string,
+): number | undefined {
+  const set = options?.[length];
+  if (typeof set === 'number') return set;
+  if (length !== 'max_length') return undefined;
+  const rows = readme.lengthDefaults
+    .filter(
+      (row) => row.formats.includes(format) && row.with.every((o) => options?.[o] !== undefined),
+    )
+    .sort((a, b) => b.with.length - a.with.length);
+  return rows[0]?.default;
+}
+
+/** Whether a count breaks `length`'s bound. */
+export function breaks(length: string, bound: number, count: number): boolean {
+  if (length === 'min_length') return count < bound;
+  if (length === 'max_length') return count > bound;
+  return count !== bound;
+}
+
+// ── reading a suite ─────────────────────────────────────────────────────────────────────────
+
+/** A case that failed: its id, and each thing that differed. */
+export interface Failure {
+  readonly id: string;
+  readonly differences: readonly string[];
+}
+
+/** One file of a suite: its well-formed cases, and its faults. */
+export interface SuiteFile {
+  readonly name: string;
+  readonly cases: readonly HubCase[];
+  readonly faults: readonly Fault[];
+}
+
+/** A suite as read: its files, and the faults of the directory. */
+export interface Suite {
+  readonly directory: string;
+  readonly files: readonly SuiteFile[];
+  readonly faults: readonly Fault[];
+}
+
+const CASE_KEYS = [
+  'id',
+  'format',
+  'options',
+  'input',
+  'octets',
+  'value',
+  'refused',
+  'accepted',
+  'written',
+] as const;
+const REFUSAL_KEYS = ['reason', 'index', 'constraint', 'count', 'options'] as const;
+const NAME = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/u;
+const OCTETS = /^([0-9a-f]{2})*$/u;
+
+/**
+ * Reads every file of the suite in `directory`, holding each to the contract. `formats` is what
+ * the hub's README lists, by format, and `readme` what else it states.
+ */
+export function readSuite(
+  directory: string,
+  formats: Readonly<Record<string, Format>>,
+  readme: Readme,
+): Suite {
   const faults: Fault[] = [];
   const files: SuiteFile[] = [];
   const ids = new Map<string, string>();
@@ -447,7 +859,7 @@ export function readSuite(directory: string, formats: Readonly<Record<string, Fo
       faults.push({ file: name, fault: 'is named as a file of the suite and is no regular file' });
       continue;
     }
-    files.push(readFile(name, readFileSync(path), formats, ids));
+    files.push(readFile(name, readFileSync(path), formats, readme, ids));
   }
   if (names.length > 0 && files.every((file) => file.cases.length === 0)) {
     faults.push({ file: directory, fault: 'no file of the suite holds a case' });
@@ -459,6 +871,7 @@ function readFile(
   name: string,
   bytes: Uint8Array,
   formats: Readonly<Record<string, Format>>,
+  readme: Readme,
   ids: Map<string, string>,
 ): SuiteFile {
   const faults: Fault[] = [];
@@ -509,7 +922,7 @@ function readFile(
   }
   const cases: HubCase[] = [];
   listed.forEach((raw: unknown, at) => {
-    const read = readCase(raw, family, formats);
+    const read = readCase(raw, family, formats, readme);
     if (typeof read === 'string') {
       const id = isObject(raw) && typeof raw.id === 'string' ? raw.id : `case ${String(at)}`;
       fault(`${id}: ${read}`);
@@ -538,6 +951,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Whether a JSON value is an object of fields. */
+export function isFields(value: Json | undefined): value is Readonly<Record<string, Json>> {
+  return typeof value === 'object' && !Array.isArray(value);
+}
+
 function findNull(value: unknown, at: string): string | undefined {
   if (value === null) {
     return at === '' ? 'the root' : at;
@@ -561,6 +979,7 @@ function readCase(
   raw: unknown,
   family: string,
   formats: Readonly<Record<string, Format>>,
+  readme: Readme,
 ): HubCase | string {
   if (!isObject(raw)) return 'is not an object';
   const keys = Object.keys(raw);
@@ -583,7 +1002,7 @@ function readCase(
   const format = formats[formatName];
   if (format === undefined) return `its format ${formatName} is not one the README lists`;
 
-  let options: Readonly<Record<string, Json>> | undefined;
+  let options: Options | undefined;
   if ('options' in raw) {
     if (!isObject(raw.options)) return 'its options are not an object';
     const read = textsIn(raw.options as Json);
@@ -632,11 +1051,25 @@ function readCase(
 
   let refused: Refusal | undefined;
   if ('refused' in raw) {
-    const read = readRefusal(raw.refused, format, formatName, given[0]);
+    const textCount =
+      input !== undefined
+        ? codePointLength(input)
+        : octets === undefined
+          ? undefined
+          : octetCodePoints(octets);
+    const read = readRefusal(raw.refused, format, formatName, given[0], {
+      readme,
+      options,
+      textCount,
+    });
     if (typeof read === 'string') return read;
     refused = read;
   }
   const answers = (['refused', 'accepted', 'written'] as const).filter((key) => key in raw);
+  if (format.writesByText === true && (value !== undefined || written !== undefined)) {
+    const holds = value === undefined ? 'written' : 'a value';
+    return `holds ${holds}, and ${formatName} is written by its text alone`;
+  }
   switch (given[0]) {
     case 'input':
     case 'octets': {
@@ -646,7 +1079,7 @@ function readCase(
       if ('accepted' in raw && 'written' in raw !== format.writes) {
         return format.writes
           ? `is accepted with no written, and ${formatName} writes`
-          : `holds written, and ${formatName} does not write`;
+          : `holds written, and ${formatName}'s reads hold none`;
       }
       if (refused?.options === true) return 'holds a text, and its refusal is of the options';
       // An index counts the code points of the text, or its octets, and its end is its length.
@@ -666,12 +1099,20 @@ function readCase(
       }
       break;
     }
-    case 'value':
+    case 'value': {
       if (answers.length !== 1 || 'accepted' in raw) {
         return 'holds a value, and not exactly one of refused and written';
       }
       if (refused?.options === true) return 'holds a value, and its refusal is of the options';
+      const constraint = refused?.constraint;
+      if (
+        constraint !== undefined &&
+        readme.unbroken.some((row) => row.name === constraint && row.formats.includes(formatName))
+      ) {
+        return `holds a value refused for ${constraint}, which the README says no write breaks`;
+      }
       break;
+    }
     case undefined:
       if (refused?.options !== true || answers.length !== 1 || options === undefined) {
         return 'holds no text and no value, and is not refused for its options';
@@ -691,11 +1132,20 @@ function readCase(
   };
 }
 
+/** What a refusal's count is judged by: the README, the case's options and its text's length. */
+interface CountContext {
+  readonly readme: Readme;
+  readonly options: Options | undefined;
+  /** The code points of the text read, or `undefined` of a value. */
+  readonly textCount: number | undefined;
+}
+
 function readRefusal(
   raw: unknown,
   format: Format,
   formatName: string,
   given: 'input' | 'octets' | 'value' | undefined,
+  context: CountContext,
 ): Refusal | string {
   if (!isObject(raw)) return 'its refused is not an object';
   const keys = Object.keys(raw);
@@ -718,7 +1168,7 @@ function readRefusal(
     if (index !== undefined && (typeof index !== 'number' || index < 0)) {
       return 'its index is not an integer of zero or more';
     }
-    const writers = format.writerReasons ?? [];
+    const writers = format.writerReasons;
     if (given === 'value') {
       if (format.reasons[reason] === undefined && !writers.includes(reason)) {
         return `its reason ${reason} is not one the README lists for ${formatName}`;
@@ -747,11 +1197,25 @@ function readRefusal(
     }
     if (!bounding) return { constraint };
     const count = raw.count;
+    if (count !== undefined && (typeof count !== 'number' || count < 0)) {
+      return 'its count is not an integer of zero or more';
+    }
+    // A read's refusal for a length of two units holds a count exactly where its text breaks the
+    // bound; a write's always holds one, and so does every other refusal for a length.
+    const twoUnits = format.twoUnitLengths?.includes(constraint) === true && given !== 'value';
+    const bound = lengthBound(context.readme, formatName, context.options, constraint);
+    const within =
+      twoUnits &&
+      bound !== undefined &&
+      context.textCount !== undefined &&
+      !breaks(constraint, bound, context.textCount);
+    if (within) {
+      return count === undefined
+        ? { constraint }
+        : `its ${constraint} is of two units, its text within the bound, and it holds a count`;
+    }
     if (count === undefined) {
       return `its constraint ${constraint} bounds a length, and the refusal holds no count`;
-    }
-    if (typeof count !== 'number' || count < 0) {
-      return 'its count is not an integer of zero or more';
     }
     return { constraint, count };
   }
@@ -800,6 +1264,13 @@ export function hasLoneSurrogate(text: string): boolean {
     }
     if (isLow(unit)) return true;
   }
+  return false;
+}
+
+function holdsLoneSurrogate(value: Json): boolean {
+  if (typeof value === 'string') return hasLoneSurrogate(value);
+  if (Array.isArray(value)) return (value as readonly Json[]).some(holdsLoneSurrogate);
+  if (typeof value === 'object') return Object.values(value).some(holdsLoneSurrogate);
   return false;
 }
 
@@ -878,7 +1349,7 @@ export function fileText(family: string, about: string, cases: readonly Json[]):
 }
 
 /** The value as the layout writes it: `order` the keys of this object, every other's ascending. */
-function jsonText(value: Json, order?: readonly string[]): string {
+export function jsonText(value: Json, order?: readonly string[]): string {
   if (typeof value === 'string') return stringText(value);
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (Array.isArray(value)) {
@@ -942,320 +1413,171 @@ function firstDifference(actual: string, expected: string): string {
   return `line ${String(line)} holds ${show(actual)} where the layout writes ${show(expected)}`;
 }
 
-// ── judging a suite ─────────────────────────────────────────────────────────────────────────
+// ── capabilities ────────────────────────────────────────────────────────────────────────────
 
-/** Every failure among the file's cases. Whatever the judge throws fails the case it judged. */
-export function judgeFile(file: SuiteFile, judge: Judge): readonly Failure[] {
-  const failures: Failure[] = [];
-  for (const c of file.cases) {
-    let differences: readonly string[];
-    try {
-      differences = judge(c);
-    } catch (e) {
-      differences = [`the judge ended abnormally: ${describeThrown(e)}`];
-    }
-    if (differences.length > 0) failures.push({ id: c.id, differences });
-  }
-  return failures;
-}
+/** What a case asks that a port may be unable to be asked, the first of the contract's two. */
+export const OCTETS_CAPABILITY = 'octets';
+/** A text that is no sequence of Unicode scalar values. */
+export const LONE_SURROGATES_CAPABILITY = 'lone_surrogates';
+/** A `value` holding an option that is no writer's option of its format. */
+export const WRITE_OPTIONS_CAPABILITY = 'write_options';
+/** A `value` refused: a capability of an answer. */
+export const WRITE_REASONS_CAPABILITY = 'write_reasons';
+/** A refusal holding `count`: a capability of an answer. */
+export const COUNT_CAPABILITY = 'count';
 
 /**
- * The file with the cases a declaration marks taken out, and how many each declaration marked added
- * to `met`, and each capability every case marks to `marked`. A capability of an answer takes no
- * case out ({@link ANSWERS}).
+ * The capabilities a case of `format` marks by its content: `octets` where it holds octets,
+ * `lone_surrogates` where any text of it holds a lone surrogate, a writer's reason, named as the
+ * reason is, where it is a value refused for that reason, `write_options` where it is a value
+ * holding an option that is no writer's option, `write_reasons` where it is a value refused,
+ * `count` where its refusal holds a count, and each of the hub's own that `own` says it marks.
  */
-function asked(
-  file: SuiteFile,
-  formats: Readonly<Record<string, Format>>,
-  declared: Declarations,
-  met: Map<string, number>,
-  own: OwnCapabilities,
-  marked = new Map<string, number>(),
-): SuiteFile {
-  const cases = file.cases.filter((c) => {
-    const format = formats[c.format];
-    const all = format === undefined ? [] : capabilitiesOf(c, format, own);
-    for (const mark of all) marked.set(mark, (marked.get(mark) ?? 0) + 1);
-    const marks = all.filter((mark) => mark in declared && !ANSWERS.includes(mark));
-    for (const mark of marks) met.set(mark, (met.get(mark) ?? 0) + 1);
-    return marks.length === 0;
-  });
-  return { ...file, cases };
+export function capabilitiesOf(
+  c: HubCase,
+  format: Format,
+  own: OwnCapabilities = {},
+): readonly string[] {
+  const marks: string[] = [];
+  if (c.octets !== undefined) marks.push(OCTETS_CAPABILITY);
+  if (
+    [c.input, c.written, c.value, c.accepted, c.options].some(
+      (member) => member !== undefined && holdsLoneSurrogate(member),
+    )
+  ) {
+    marks.push(LONE_SURROGATES_CAPABILITY);
+  }
+  // Only a writer's reason marks a capability: a value refused for a reason of a read alone marks
+  // none.
+  const reason = c.refused?.reason;
+  if (c.value !== undefined && reason !== undefined && format.writerReasons.includes(reason)) {
+    marks.push(reason);
+  }
+  if (
+    c.value !== undefined &&
+    Object.keys(c.options ?? {}).some((option) => !format.writerOptions.includes(option))
+  ) {
+    marks.push(WRITE_OPTIONS_CAPABILITY);
+  }
+  if (c.value !== undefined && c.refused !== undefined) marks.push(WRITE_REASONS_CAPABILITY);
+  if (c.refused?.count !== undefined) marks.push(COUNT_CAPABILITY);
+  for (const [capability, marked] of Object.entries(own)) {
+    if (marked(c)) marks.push(capability);
+  }
+  return marks;
 }
 
 /**
  * Where the README's table under `## The capabilities` and the cases this reader marks part: each
- * row's capability and the number of cases it marks, against the marks counted, both ways. The two
- * capabilities of an answer have their rows at 0 where no case marks one. A difference is the
- * suite's or the reader's, and fails the reader either way.
+ * row's capability and the number of cases it marks, against the marks counted, both ways. A
+ * difference is the suite's or the reader's, and fails the reader either way.
  */
 export function capabilityFaults(
-  directory: string,
+  listed: ReadonlyMap<string, number>,
   marked: ReadonlyMap<string, number>,
 ): readonly Fault[] {
-  const text = readFileSync(join(directory, 'README.md'), 'utf8');
-  const begin = text.indexOf('\n## The capabilities\n');
-  if (begin < 0) return [{ file: 'README.md', fault: 'has no section The capabilities' }];
-  const after = text.slice(begin + 1);
-  const end = after.search(/\n## /u);
-  const section = end < 0 ? after : after.slice(0, end);
-  const listed = new Map<string, number>();
-  for (const row of section.matchAll(/^\| `([A-Za-z0-9_]+)` \| ([0-9,]+) \|/gmu)) {
-    listed.set(row[1] ?? '', Number((row[2] ?? '').replace(/,/gu, '')));
-  }
   const faults: Fault[] = [];
-  for (const answer of ANSWERS) {
-    if (!listed.has(answer)) {
-      faults.push({ file: 'README.md', fault: `its capabilities have no row of ${answer}` });
-    }
-  }
   for (const name of [...new Set([...listed.keys(), ...marked.keys()])].sort()) {
     const stated = listed.get(name);
     const counted = marked.get(name) ?? 0;
     if (stated === undefined ? counted !== 0 : stated !== counted) {
+      const says =
+        stated === undefined
+          ? `have no row of ${name}`
+          : `say ${name} marks ${String(stated)} cases`;
       faults.push({
         file: 'README.md',
-        fault:
-          `its capabilities ${stated === undefined ? `have no row of ${name}` : `say ${name} marks ${String(stated)} cases`}, ` +
-          `and the reader marks ${String(counted)}`,
+        fault: `its capabilities ${says}, and the reader marks ${String(counted)}`,
       });
     }
   }
   return faults;
 }
 
-/**
- * Reads the suite in `directory` and judges every case of it but those a capability in
- * `declared` marks, `own` being the hub's own capabilities.
- */
-export function runSuite(
-  directory: string,
-  formats: Readonly<Record<string, Format>>,
-  judge: Judge,
-  declared: Declarations = {},
-  own: OwnCapabilities = {},
-): Report {
-  const suite = readSuite(directory, formats);
-  const met = new Map<string, number>();
-  const marked = new Map<string, number>();
-  const files = suite.files.map((file) => asked(file, formats, declared, met, own, marked));
-  // Counted where a case is judged, so that one lost before it is not counted as run.
-  let run = 0;
-  const counting: Judge = (c) => {
-    run++;
-    return judge(c);
-  };
-  const failures = files.flatMap((file) => judgeFile(file, counting));
-  const count = (of: readonly SuiteFile[]): number =>
-    of.reduce((sum, file) => sum + file.cases.length, 0);
-  return {
-    directory,
-    files: suite.files.length,
-    run,
-    passed: run - failures.length,
-    skipped: count(suite.files) - count(files),
-    idle: Object.keys(declared).filter(
-      (capability) => !met.has(capability) && !ANSWERS.includes(capability),
-    ),
-    failures,
-    faults: suiteFaults(suite, marked),
-  };
+// ── opening a hub ───────────────────────────────────────────────────────────────────────────
+
+/** The cases refused for one constraint alone, by their format, options and text. */
+export type Partners = ReadonlyMap<string, readonly HubCase[]>;
+
+/** What the reader plants in itself, for its own tests. */
+export interface ReaderPlant {
+  /** An entry point, by its name, that the reader does not ask. */
+  readonly drop?: string;
+  /** The format of the reader's caller refusals made with the library's refusals instead. */
+  readonly callerAsLibrary?: boolean;
 }
 
-/**
- * Every fault of a suite read: of its directory, of each file, and, where the suite was read, of
- * the README's table of capabilities against `marked`, the cases each capability marks.
- */
-function suiteFaults(suite: Suite, marked: ReadonlyMap<string, number>): readonly Fault[] {
-  return [
-    ...suite.faults,
-    ...suite.files.flatMap((file) => file.faults),
-    ...(suite.faults.length === 0 ? capabilityFaults(suite.directory, marked) : []),
-  ];
+/** A hub opened: its adapter, its README, its formats, its suite and the partners in it. */
+export interface Hub {
+  readonly adapter: Adapter;
+  readonly directory: string;
+  readonly readme: Readme;
+  readonly formats: Readonly<Record<string, Format>>;
+  readonly suite: Suite;
+  readonly partners: Partners;
+  readonly plant?: ReaderPlant;
 }
 
-/** One line of what a reader reports, and a line for each fault and each failed case. */
-export function reportText(hub: string, report: Report): string {
-  const lines = [
-    `${hub}'s suite at ${report.directory}: ${String(report.files)} files, ` +
-      `${String(report.run)} cases run, ${String(report.passed)} passed, ` +
-      `${String(report.failures.length)} failed, ${String(report.skipped)} skipped, ` +
-      `${String(report.faults.length)} faults`,
-    ...report.faults.map((f) => `  fault of the suite: ${f.file}: ${f.fault}`),
-    ...report.idle.map((capability) => `  declared, and marking no case: ${capability}`),
-    ...report.failures.map((f) => `  ${f.id}: ${f.differences.join('; ')}`),
-  ];
-  return lines.join('\n');
+/** The key a case is found by as a partner: its format, its options and its text. */
+function partnerKey(format: string, options: Options | undefined, text: string): string {
+  return `${format}\u0000${jsonText(options ?? {})}\u0000${jsonText(text)}`;
 }
 
-/**
- * The cases on which this library answers otherwise than the suite, by id, each with why: the
- * hub's issue that states the difference. Such a case must differ. One that comes to
- * hold fails, so that the list never outlives its reason.
- */
-export type Differences = Readonly<Record<string, string>>;
-
-/**
- * What a suite comes to at the commit pinned: the cases judged, and those that each capability the
- * port declares it lacks takes from them, by its name.
- */
-export interface Counts {
-  readonly run: number;
-  readonly skipped: Readonly<Record<string, number>>;
-  /**
-   * How many times over the suite the judge asked each entry point, as {@link noteAsked} names it,
-   * where the port's runner holds the figure: a question dropped from every case, or from some,
-   * changes it.
-   */
-  readonly asked?: Readonly<Record<string, number>>;
-}
-
-/** What a run of a suite came to, as {@link Counts} states it. */
-export interface Found {
-  readonly run: number;
-  readonly skipped: Readonly<Record<string, number>>;
-  readonly asked: ReadonlyMap<string, number>;
-}
-
-/**
- * Each way a run of the suite, `found`, differs from `counts`, what the port's runner states it
- * comes to at the pin: the cases run, the cases each capability declared took, and, where `counts`
- * holds them, the times each entry point was asked, one that was asked and is not stated included.
- */
-export function countsFaults(counts: Counts, found: Found): string[] {
-  const out: string[] = [];
-  if (found.run !== counts.run) {
-    out.push(`${String(found.run)} cases run, where the runner states ${String(counts.run)}`);
-  }
-  const names = (of: Readonly<Record<string, number>>, more: Iterable<string> = []) =>
-    [...new Set([...Object.keys(of), ...more])].sort();
-  for (const name of names(counts.skipped, Object.keys(found.skipped))) {
-    const stated = counts.skipped[name] ?? 0;
-    const times = found.skipped[name] ?? 0;
-    if (times !== stated) {
-      out.push(`${name} took ${String(times)} cases, where the runner states ${String(stated)}`);
-    }
-  }
-  const asked = counts.asked;
-  if (asked !== undefined) {
-    for (const name of names(asked, found.asked.keys())) {
-      const stated = asked[name] ?? 0;
-      const times = found.asked.get(name) ?? 0;
-      if (times !== stated) {
-        out.push(`${name} asked ${String(times)} times, where the runner states ${String(stated)}`);
-      }
+/** Each case of `suite` with an input refused for a constraint alone, by format, options, text. */
+export function partnersOf(suite: Suite): Partners {
+  const out = new Map<string, HubCase[]>();
+  for (const file of suite.files) {
+    for (const c of file.cases) {
+      const refused = c.refused;
+      if (c.input === undefined || refused?.constraint === undefined) continue;
+      if (Object.keys(refused).length !== 1) continue;
+      const key = partnerKey(c.format, c.options, c.input);
+      out.set(key, [...(out.get(key) ?? []), c]);
     }
   }
   return out;
 }
 
 /**
- * The tests of a hub's suite: one for each file, every case of it judged by `judge`, and a last
- * one of the totals, which are `counts`, so that a case lost on its way to the judge fails. A case
- * marked by a capability in `declared` is skipped and counted; `own` is each capability of the
- * hub's own, as its README states what marks it. Where the hub is not found the tests are skipped,
- * saying where it was looked for, or fail where {@link REQUIRE} is set.
+ * The case that partners `c`, an accepted case that sets `bound`, a bound of a text's exact
+ * value: one of the same format and options whose `input` is `c`'s `written`, refused for that
+ * bound alone, and not `c` itself.
  */
-export function describeHubSuite(
-  hub: string,
-  formats: Readonly<Record<string, Format>>,
-  judge: Judge,
-  counts: Counts,
-  differences: Differences = {},
-  declared: Declarations = {},
-  own: OwnCapabilities = {},
-): void {
-  const where = hubCases(hub);
-  if ('missing' in where) {
-    if (setting(REQUIRE) !== undefined) {
-      describe(`${hub}'s stated cases`, () => {
-        it('are found', () => {
-          throw new Error(`${where.missing}, which ${REQUIRE} requires`);
-        });
-      });
-    } else {
-      describe.skip(`${hub}'s stated cases: ${where.missing}`, () => {
-        it('are skipped', () => undefined);
-      });
-    }
-    return;
-  }
-  describe(`${hub}'s stated cases`, () => {
-    const suite = readSuite(where.directory, formats);
-    let run = 0;
-    let failed = 0;
-    let differing = 0;
-    let judged = 0;
-    const met = new Set<string>();
-    const lacked = new Map<string, number>();
-    const marked = new Map<string, number>();
-    const totals = new Map<string, number>();
-    let skipped = 0;
-    for (const whole of suite.files) {
-      const file = asked(whole, formats, declared, lacked, own, marked);
-      skipped += whole.cases.length - file.cases.length;
-      it(`${file.name}: ${String(file.cases.length)} cases`, () => {
-        const counting: Judge = (c) => {
-          run++;
-          beginTally();
-          const out = judge(c);
-          for (const [entry, times] of tally().asked) {
-            totals.set(entry, (totals.get(entry) ?? 0) + times);
-          }
-          return out;
-        };
-        const failures = new Map(judgeFile(file, counting).map((f) => [f.id, f.differences]));
-        const said = file.faults.map((f) => `fault of the suite: ${f.fault}`);
-        for (const c of file.cases) {
-          const found = failures.get(c.id);
-          if (c.id in differences) {
-            met.add(c.id);
-            if (found === undefined) {
-              said.push(
-                `${c.id}: holds, and is listed as a difference: ${differences[c.id] ?? ''}`,
-              );
-            } else {
-              differing++;
-            }
-          } else if (found !== undefined) {
-            said.push(`${c.id}: ${found.join('; ')}`);
-          }
-        }
-        judged++;
-        failed += said.length - file.faults.length;
-        expect(said.join('\n')).toBe('');
-      });
-    }
-    it('the suite holds no fault, and every file of it was judged', () => {
-      const faults = suiteFaults(suite, marked);
-      const answers = Object.keys(declared).filter((capability) => ANSWERS.includes(capability));
-      const report =
-        `${hub}'s suite at ${suite.directory}: ${String(judged)} files, ${String(run)} cases run, ` +
-        `${String(run - failed - differing)} passed, ${String(failed)} failed, ` +
-        `${String(differing)} listed as differences, ${String(skipped)} skipped, ` +
-        `${String(faults.length)} faults` +
-        (answers.length === 0 ? '' : `, declaring of an answer ${answers.join(', ')}`);
-      console.log(report);
-      // A run that filtered out a file's test would otherwise total a part of the suite as the
-      // whole.
-      expect(judged, report).toBe(suite.files.length);
-      expect(faults.map((f) => `${f.file}: ${f.fault}`)).toEqual([]);
-      expect(
-        countsFaults(counts, { run, skipped: Object.fromEntries(lacked), asked: totals }),
-        report,
-      ).toEqual([]);
-      expect(
-        Object.keys(differences).filter((id) => !met.has(id)),
-        'each listed difference names a case of the suite',
-      ).toEqual([]);
-      expect(
-        Object.keys(declared).filter(
-          (capability) => !lacked.has(capability) && !ANSWERS.includes(capability),
-        ),
-        'each declared capability marks a case of the suite',
-      ).toEqual([]);
-    });
-  });
+export function partnerOf(partners: Partners, c: HubCase, bound: string): HubCase | undefined {
+  if (c.written === undefined) return undefined;
+  return partners
+    .get(partnerKey(c.format, c.options, c.written))
+    ?.find((other) => other.id !== c.id && other.refused?.constraint === bound);
+}
+
+/**
+ * The hub in `directory`, opened for `adapter`: its README read and held to the adapter's
+ * formats, and every file of its suite read. Every test of a suite opens it here, so a README of a
+ * version this reader does not read, or whose sections do not hold, fails each.
+ */
+export function openHub(
+  adapter: Adapter,
+  directory: string,
+  plant?: ReaderPlant,
+): Hub | { readonly faults: readonly Fault[] } {
+  const readme = readReadme(directory);
+  if (!('version' in readme)) return { faults: readme };
+  const listings = Object.fromEntries(
+    Object.entries(adapter.formats).map(([name, format]) => [name, format.listing]),
+  );
+  const formats = formatsOf(listings, readme);
+  const faults = readmeFaults(readme, formats);
+  if (faults.length > 0) return { faults };
+  const suite = readSuite(directory, formats, readme);
+  return {
+    adapter,
+    directory,
+    readme,
+    formats,
+    suite,
+    partners: partnersOf(suite),
+    ...(plant === undefined ? {} : { plant }),
+  };
 }
 
 // ── what a judge is written with ────────────────────────────────────────────────────────────
@@ -1310,6 +1632,16 @@ export function codePointLength(text: string): number {
   return codePointIndex(text, text.length);
 }
 
+/**
+ * The code points of octets' UTF-8: each well-formed character one, and each maximal subpart of an
+ * ill-formed sequence one, the U+FFFD a decoder puts in its place (Unicode section 3.9).
+ */
+export function octetCodePoints(octets: Uint8Array): number {
+  let count = 0;
+  for (const _ of new TextDecoder('utf-8').decode(octets)) count++;
+  return count;
+}
+
 /** `index`, a code-point index into `text`, as the index into its UTF-8 octets. */
 export function utf8Index(text: string, index: number): number {
   let octets = 0;
@@ -1320,6 +1652,26 @@ export function utf8Index(text: string, index: number): number {
     octets += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
   }
   return octets;
+}
+
+/**
+ * `index`, an index into the UTF-8 octets of `text`, as the code-point index a case states.
+ *
+ * @throws RangeError if it is outside the octets or inside a character
+ */
+export function codePointOfOctet(text: string, index: number): number {
+  let at = 0;
+  let octets = 0;
+  for (const character of text) {
+    if (octets >= index) break;
+    const point = character.codePointAt(0) ?? 0;
+    octets += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    at++;
+  }
+  if (octets !== index) {
+    throw new RangeError(`the index ${String(index)} is at no character of the text`);
+  }
+  return at;
 }
 
 /** What was thrown, for a difference: its class, and its message. */
@@ -1339,282 +1691,28 @@ export function outcomeOf<V>(run: () => V): Outcome<V> {
   }
 }
 
-/** A library's refusal of a text, as a case states one. */
-export interface SyntaxRefusal {
-  readonly reason: string;
-  /** In code points (octets, for octet input), or `undefined` where the refusal names none. */
-  readonly index: number | undefined;
+function outcomeText(outcome: Outcome<unknown>): string {
+  return 'value' in outcome
+    ? `answered ${answerText(outcome.value)}`
+    : `threw ${describeThrown(outcome.thrown)}`;
 }
 
 /**
- * A library's refusal for a constraint, as a case names it: of a length, the count it was held to
- * and its bound, the figure the length was held to, where the library's refusal carries them.
+ * A library's answer as a difference states it: its JSON, a `bigint` in it written as its digits
+ * and `n`, as a string, since JSON has no form of one and `JSON.stringify` throws on it.
  */
-export interface ConstraintRefusal {
-  readonly constraint: string;
-  readonly count?: number;
-  readonly bound?: number | bigint;
+export function answerText(answer: unknown): string {
+  if (answer === undefined) return 'undefined';
+  return JSON.stringify(answer, (_key, each: unknown) =>
+    typeof each === 'bigint' ? `${each.toString()}n` : each,
+  );
 }
 
-/** A library's refusal of a text answered as data, as a case states one. */
-export type CaseRefusal = SyntaxRefusal | ConstraintRefusal;
-
-/**
- * The comparisons of a case's `count` made since {@link beginTally}, the writes asked again of a
- * value read from a text refused for a constraint on the value, and each entry point the judge
- * asked of the library, by the name {@link noteAsked} was told, so that a judge can tell a case
- * whose count, whose writes or any of whose questions no entry point was held to.
- */
-const TALLY = { counts: 0, again: 0, asked: new Map<string, number>() };
-
-/** Begins a case's tally. */
-export function beginTally(): void {
-  TALLY.counts = 0;
-  TALLY.again = 0;
-  TALLY.asked = new Map();
-}
-
-/** The tally since {@link beginTally}. */
-export function tally(): {
-  readonly counts: number;
-  readonly again: number;
-  readonly asked: ReadonlyMap<string, number>;
-} {
-  return { counts: TALLY.counts, again: TALLY.again, asked: new Map(TALLY.asked) };
-}
-
-/** Tells the tally that a write was asked again, or that no read gave the value to ask it of. */
-export function askedAgain(): void {
-  TALLY.again++;
-}
-
-/**
- * Tells the tally that the judge asked `entry` of the library: an entry point by its name, and the
- * form of the text it was given, `read(a range of UTF-8)`, but not the format it was asked of, so
- * that each format a case is asked of counts once more.
- */
-export function noteAsked(entry: string): void {
-  TALLY.asked.set(entry, (TALLY.asked.get(entry) ?? 0) + 1);
-}
-
-/**
- * The judge's faults of a case of which it asked none of an entry point of `required`, what the
- * case's shape asks of every port: each is the judge's, since a question it never asks is one no
- * port can fail.
- */
-export function unaskedFaults(
-  required: readonly string[],
-  asked: ReadonlyMap<string, number>,
-): string[] {
-  return required
-    .filter((entry) => !asked.has(entry))
-    .map((entry) => `fault of the judge: it asked no ${entry}`);
-}
-
-/** Whether a port's count is other than a case's, the comparison counted. */
-export function countDiffers(expected: number, actual: number | undefined): boolean {
-  TALLY.counts++;
-  return actual !== expected;
-}
-
-/**
- * Whether a library's refusal for a constraint is other than `expected`, a case's: the name, the
- * count where the case states one, and the bound where `bound` gives the figure the case's options
- * or the default hold the length to.
- */
-export function constraintDiffers(
-  stated: ConstraintRefusal,
-  expected: Refusal,
-  bound?: number,
-): boolean {
-  if (stated.constraint !== expected.constraint) return true;
-  if (expected.count !== undefined && countDiffers(expected.count, stated.count)) return true;
-  return bound !== undefined && stated.bound !== bound;
-}
-
-/** How a library's entry points for one question are held to a case. */
-export interface Question<V, R extends object = object> {
-  /** Each read that refuses by raising, by the name a difference states it under. */
-  readonly raising: Readonly<Record<string, () => V>>;
-  /** Each read that answers the value or `undefined`. */
-  readonly optional?: Readonly<Record<string, () => V | undefined>>;
-  /** Each read that answers whether. */
-  readonly boolean?: Readonly<Record<string, () => boolean>>;
-  /** The library's syntax refusal in what was thrown, as the case states one, or `undefined`. */
-  readonly syntax: (thrown: unknown) => SyntaxRefusal | undefined;
-  /**
-   * The library's constraint refusal in what was thrown, its constraint named as the case names it,
-   * or `undefined`.
-   */
-  readonly constraint?: (thrown: unknown) => ConstraintRefusal | undefined;
-  /**
-   * The figure each length a case may be refused for is held to, by its options or by default, as
-   * the case names the length: the bound the library's refusal must carry.
-   */
-  readonly lengthBounds?: Readonly<Record<string, number>>;
-  /** What differs between the value read and the case's `accepted`, or `undefined` where nothing. */
-  readonly differs: (value: V, accepted: Json) => string | undefined;
-  /** The library's writer, where the format writes. */
-  readonly write?: (value: V) => string;
-  /**
-   * Each function that answers why and where the text is refused without raising: the library's
-   * own data, or `undefined` where the text is read.
-   */
-  readonly refusal?: Readonly<Record<string, () => R | undefined>>;
-  /** What {@link refusal} answered, as the case states a refusal, or `undefined` if it is none. */
-  readonly refused?: (answer: R) => CaseRefusal | undefined;
-}
-
-/**
- * Holds every entry point of `question` to a case that states a text: refused with a reason,
- * refused with a constraint, or accepted, with the text written where the case holds one.
- */
-export function judgeRead<V, R extends object = object>(
-  c: HubCase,
-  question: Question<V, R>,
-): string[] {
-  const out: string[] = [];
-  const refused = c.refused;
-  for (const [name, read] of Object.entries(question.raising)) {
-    const outcome = outcomeOf(read);
-    if (refused !== undefined) {
-      if ('value' in outcome) {
-        out.push(`${name} accepted, expected ${refusalText(refused)}`);
-      } else if (refused.reason !== undefined) {
-        const syntax = question.syntax(outcome.thrown);
-        if (syntax === undefined) {
-          out.push(
-            `${name} threw ${describeThrown(outcome.thrown)}, expected ${refusalText(refused)}`,
-          );
-        } else if (syntax.reason !== refused.reason || syntax.index !== refused.index) {
-          out.push(`${name} refused with ${refusalText(syntax)}, expected ${refusalText(refused)}`);
-        }
-      } else {
-        const constraint = question.constraint?.(outcome.thrown);
-        if (constraint === undefined) {
-          out.push(
-            `${name} threw ${describeThrown(outcome.thrown)}, expected ${refusalText(refused)}`,
-          );
-        } else if (
-          constraintDiffers(constraint, refused, question.lengthBounds?.[refused.constraint ?? ''])
-        ) {
-          out.push(
-            `${name} refused with ${refusalText(constraint)}, expected ${refusalText(refused)}`,
-          );
-        }
-      }
-      continue;
-    }
-    if ('thrown' in outcome) {
-      out.push(`${name} threw ${describeThrown(outcome.thrown)}, expected accepted`);
-      continue;
-    }
-    const differs =
-      c.accepted === undefined ? undefined : question.differs(outcome.value, c.accepted);
-    if (differs !== undefined) out.push(`${name} read ${differs}`);
-    if (c.written !== undefined) {
-      const write = question.write;
-      if (write === undefined) {
-        out.push('the case holds written, and the judge has no writer');
-      } else {
-        const written = outcomeOf(() => write(outcome.value));
-        if ('thrown' in written) {
-          out.push(`the writer threw ${describeThrown(written.thrown)} for the value ${name} read`);
-        } else if (written.value !== c.written) {
-          out.push(
-            `the writer wrote ${JSON.stringify(written.value)} for the value ${name} read, ` +
-              `expected ${JSON.stringify(c.written)}`,
-          );
-        }
-      }
-    }
-  }
-  for (const [name, read] of Object.entries(question.optional ?? {})) {
-    const outcome = outcomeOf(read);
-    if ('thrown' in outcome) {
-      out.push(`${name} threw ${describeThrown(outcome.thrown)}, and it raises nothing`);
-    } else if (refused !== undefined) {
-      if (outcome.value !== undefined)
-        out.push(`${name} accepted, expected ${refusalText(refused)}`);
-    } else if (outcome.value === undefined) {
-      out.push(`${name} refused, expected accepted`);
-    } else {
-      const differs =
-        c.accepted === undefined ? undefined : question.differs(outcome.value, c.accepted);
-      if (differs !== undefined) out.push(`${name} read ${differs}`);
-    }
-  }
-  for (const [name, read] of Object.entries(question.boolean ?? {})) {
-    const outcome = outcomeOf(read);
-    if ('thrown' in outcome) {
-      out.push(`${name} threw ${describeThrown(outcome.thrown)}, and it raises nothing`);
-    } else if (outcome.value !== (refused === undefined)) {
-      out.push(
-        `${name} answered ${String(outcome.value)}, expected ${refused === undefined ? 'accepted' : refusalText(refused)}`,
-      );
-    }
-  }
-  for (const [name, ask] of Object.entries(question.refusal ?? {})) {
-    const outcome = outcomeOf(ask);
-    if ('thrown' in outcome) {
-      out.push(`${name} threw ${describeThrown(outcome.thrown)}, and it raises nothing`);
-      continue;
-    }
-    const answer = outcome.value;
-    if (refused === undefined) {
-      if (answer !== undefined) {
-        out.push(`${name} answered ${answerText(answer)}, expected nothing of a text accepted`);
-      }
-      continue;
-    }
-    if (answer === undefined) {
-      out.push(`${name} answered nothing, expected ${refusalText(refused)}`);
-      continue;
-    }
-    if (!Object.isFrozen(answer)) out.push(`${name} answered data that is not frozen`);
-    // Held where the library's reason is the case's own: a judge that restates a reason the
-    // hub does not have also drops what that reason carries.
-    if (
-      refused.reason !== undefined &&
-      refused.index === undefined &&
-      'reason' in answer &&
-      answer.reason === refused.reason &&
-      'index' in answer
-    ) {
-      out.push(`${name} answered an index property, and the refusal names no position`);
-    }
-    const stated = question.refused?.(answer);
-    if (stated === undefined) {
-      out.push(`${name} answered ${answerText(answer)}, expected ${refusalText(refused)}`);
-    } else if (
-      'constraint' in stated
-        ? constraintDiffers(stated, refused, question.lengthBounds?.[refused.constraint ?? ''])
-        : stated.reason !== refused.reason || stated.index !== refused.index
-    ) {
-      out.push(`${name} answered ${refusalText(stated)}, expected ${refusalText(refused)}`);
-    }
-  }
-  return out;
-}
-
-/**
- * Holds a library to a case that refuses the options: each entry point that makes something of
- * them, by the name a difference states it under, throws what `isRefusal` says is the library's
- * refusal of options.
- */
-export function judgeOptions(
-  c: HubCase,
-  making: Readonly<Record<string, () => unknown>>,
-  isRefusal: (thrown: unknown) => boolean,
-): string[] {
-  if (c.refused?.options !== true) return ['the case does not refuse the options'];
-  return Object.entries(making).flatMap(([name, make]) => {
-    const made = outcomeOf(make);
-    if ('value' in made) return [`${name} made one, expected ${refusalText(c.refused ?? {})}`];
-    return isRefusal(made.thrown)
-      ? []
-      : [`${name} threw ${describeThrown(made.thrown)}, expected ${refusalText(c.refused ?? {})}`];
-  });
+/** What differs between two JSON values, compared member by member, or `undefined`. */
+export function jsonDiffers(actual: Json, expected: Json): string | undefined {
+  return jsonText(actual) === jsonText(expected)
+    ? undefined
+    : `${jsonText(actual)}, expected ${jsonText(expected)}`;
 }
 
 /**
@@ -1626,181 +1724,1673 @@ export function namesConstraint(named: string, stated: string): boolean {
   return named === stated.toUpperCase() || named === camel;
 }
 
+/** A refusal of the port, as a difference states it. */
+export function portRefusalText(refusal: PortRefusal): string {
+  const index = refusal.index === undefined ? '' : ` at ${String(refusal.index)}`;
+  const count = refusal.count === undefined ? '' : ` of the count ${String(refusal.count)}`;
+  const bound = refusal.bound === undefined ? '' : ` and the bound ${String(refusal.bound)}`;
+  const by = refusal.caller ? ", by the reader's caller refusal" : '';
+  return `${refusal.kind} ${refusal.name}${index}${count}${bound}${by}`;
+}
+
 /**
- * A library's answer as a difference states it: its JSON, a `bigint` in it written as its digits
- * and `n`, as a string, since JSON has no form of one and `JSON.stringify` throws on it.
+ * Calls `name`, a member of `format`, with `args`, the format as its `this`: the name the reader
+ * records for a question is the name it calls by. A member that is no function throws.
  */
-export function answerText(answer: unknown): string {
-  return JSON.stringify(answer, (_key, each: unknown) =>
-    typeof each === 'bigint' ? `${each.toString()}n` : each,
+export function callMember(format: object, name: string, args: readonly unknown[]): unknown {
+  const member: unknown = Reflect.get(format, name);
+  if (typeof member !== 'function') {
+    throw new TypeError(`the format has no member ${name} to call`);
+  }
+  return Reflect.apply(member, format, args) as unknown;
+}
+
+/** A fault of the library that a {@link walk} found. */
+export class WalkFault extends Error {}
+
+/**
+ * The parts `next` answers from `from` to `to`, each its start and end: a loop that advances by
+ * an answer of the library, and ends whatever it answers. `next` is given where the last part
+ * ended and answers the next part, or `undefined` where there is none. A part that starts before
+ * the last end, ends not past its start, or ends past `to` is the library's fault, thrown as a
+ * {@link WalkFault}; and since each part ends past the last, the loop asks at most one part for
+ * each unit of the range.
+ */
+export function walk(
+  from: number,
+  to: number,
+  next: (at: number) => { readonly start: number; readonly end: number } | undefined,
+): readonly { readonly start: number; readonly end: number }[] {
+  const parts: { start: number; end: number }[] = [];
+  let at = from;
+  while (at < to) {
+    const part = next(at);
+    if (part === undefined) break;
+    const { start, end } = part;
+    if (!Number.isInteger(start) || start < at) {
+      throw new WalkFault(`a part starts at ${String(start)}, before the last end ${String(at)}`);
+    }
+    if (!Number.isInteger(end) || end <= start) {
+      throw new WalkFault(`a part ends at ${String(end)}, not past its start ${String(start)}`);
+    }
+    if (end > to) {
+      throw new WalkFault(`a part ends at ${String(end)}, past the range's end ${String(to)}`);
+    }
+    parts.push({ start, end });
+    at = end;
+  }
+  return parts;
+}
+
+// ── the tally ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The comparisons of a case's `count` made since {@link beginTally}, the writes asked again of a
+ * value read from a text refused for a constraint on the value, and each entry point the reader
+ * asked of the library, by the name {@link noteAsked} was told.
+ */
+const TALLY: {
+  counts: number;
+  again: number;
+  asked: Map<string, number>;
+  readAgain: { readonly fields: Json; readonly held: unknown } | undefined;
+} = { counts: 0, again: 0, asked: new Map(), readAgain: undefined };
+
+/** Begins a case's tally. */
+export function beginTally(): void {
+  TALLY.counts = 0;
+  TALLY.again = 0;
+  TALLY.asked = new Map();
+  TALLY.readAgain = undefined;
+}
+
+/**
+ * The tally since {@link beginTally}, with the value a text refused for a constraint on the value
+ * was read again to, where one was.
+ */
+export function tally(): {
+  readonly counts: number;
+  readonly again: number;
+  readonly asked: ReadonlyMap<string, number>;
+  readonly readAgain: { readonly fields: Json; readonly held: unknown } | undefined;
+} {
+  return {
+    counts: TALLY.counts,
+    again: TALLY.again,
+    asked: new Map(TALLY.asked),
+    readAgain: TALLY.readAgain,
+  };
+}
+
+/** The tally's note of a read again that read nothing. */
+const NOTHING_READ_AGAIN = 'read again, nothing read';
+
+/** Tells the tally that a write was asked again, or that no read gave the value to ask it of. */
+export function askedAgain(): void {
+  TALLY.again++;
+}
+
+/**
+ * Tells the tally that the reader asked `entry` of the library: an entry point by its name, and
+ * the form of the text it was given, `read(a range of UTF-8)`, but not the format it was asked
+ * of, so that each format a case is asked of counts once more.
+ */
+export function noteAsked(entry: string): void {
+  TALLY.asked.set(entry, (TALLY.asked.get(entry) ?? 0) + 1);
+}
+
+/** Whether a port's count is other than a case's, the comparison counted. */
+export function countDiffers(expected: number, actual: number | undefined): boolean {
+  TALLY.counts++;
+  return actual !== expected;
+}
+
+/**
+ * The judge's faults of a case of which it asked none of an entry point of `required`, what the
+ * case's shape asks of every port.
+ */
+export function unaskedFaults(
+  required: readonly string[],
+  asked: ReadonlyMap<string, number>,
+): string[] {
+  return required
+    .filter((entry) => !asked.has(entry))
+    .map((entry) => `fault of the judge: it asked no ${entry}`);
+}
+
+/**
+ * The judge's faults of a case of which it asked an entry point that `required` does not hold, so
+ * that what the shape of a case asks is stated whole. A read again that read nothing is a note of
+ * the tally, and no entry point.
+ */
+export function unrequiredFaults(
+  required: readonly string[],
+  asked: ReadonlyMap<string, number>,
+): string[] {
+  const held = new Set([...required, NOTHING_READ_AGAIN]);
+  return [...asked.keys()]
+    .filter((entry) => !held.has(entry))
+    .map((entry) => `fault of the judge: it asked ${entry}, which the case's shape does not ask`);
+}
+
+// ── judging a case ──────────────────────────────────────────────────────────────────────────
+
+/** What a refusal's count must be. */
+export type CountRule =
+  | { readonly is: number }
+  | { readonly breaks: number; readonly length: string }
+  | 'absent'
+  | 'free';
+
+/** The refusal the contract asks of a read or a write. */
+export interface Expected {
+  readonly kind: RefusalKind;
+  /** The reason or the constraint as a case names it. */
+  readonly name: string;
+  /** A read's index, as a case states it: a number, `null` for none, `undefined` uncompared. */
+  readonly index?: number | null;
+  readonly count: CountRule;
+  /** The figures the port's bound may be, where it carries one. */
+  readonly bounds?: readonly (number | bigint)[];
+}
+
+/** What one write is asked to answer: a text, or a refusal. */
+export type WriteExpected = { readonly text: string } | Expected;
+
+/** One format the reader asks, and the name a difference states it under. */
+interface Asked {
+  readonly name: string;
+  readonly format: object;
+  readonly caller: boolean;
+}
+
+/** One form a text is given to a read in. */
+interface Given {
+  readonly kind: string;
+  readonly text: Text;
+  readonly from?: number;
+  readonly to?: number;
+  /** The port's index into what it was given, as the case states it; throws for one at no place. */
+  readonly index: (at: number) => number;
+  /** The text as given, as a read of its text answers it. */
+  readonly asGiven: string;
+}
+
+/** The forms of a case's text, as the tally names them. */
+export function textForms(c: HubCase, readsOctets = true): readonly string[] {
+  if (c.input !== undefined) {
+    const string = ['string', 'a range of a string'];
+    return hasLoneSurrogate(c.input) || !readsOctets
+      ? string
+      : [...string, 'UTF-8', 'a view of UTF-8', 'a range of UTF-8'];
+  }
+  return c.octets === undefined ? [] : ['octets', 'a view of octets', 'a range of octets'];
+}
+
+/** An index the port states, within what it read or at its end, less the range's start. */
+function within(index: number, from: number, length: number): number {
+  if (!Number.isInteger(index) || index < from || index > from + length) {
+    throw new RangeError(
+      `the port's index ${String(index)} is outside ${String(from)} to ${String(from + length)}`,
+    );
+  }
+  return index - from;
+}
+
+/** The forms each read of a case is given its text in, with the texts about a range. */
+function givens(c: HubCase, fa: FormatAdapter): readonly Given[] {
+  const around = fa.around;
+  const encoder = new TextEncoder();
+  const before = encoder.encode(around.before);
+  const after = encoder.encode(around.after);
+  const among = (octets: Uint8Array) => Uint8Array.from([...before, ...octets, ...after]);
+  const out: Given[] = [];
+  const input = c.input;
+  if (input !== undefined) {
+    const ofString = (offset: number) => (at: number) =>
+      codePointIndex(input, within(at, offset, input.length));
+    out.push(
+      { kind: 'string', text: input, index: ofString(0), asGiven: input },
+      {
+        kind: 'a range of a string',
+        text: `${around.before}${input}${around.after}`,
+        from: around.before.length,
+        to: around.before.length + input.length,
+        index: ofString(around.before.length),
+        asGiven: input,
+      },
+    );
+    // A lone surrogate has no UTF-8, so such a text is asked as a string alone.
+    if (!hasLoneSurrogate(input) && fa.readsOctets !== false) {
+      const octets = encoder.encode(input);
+      const ofOctets = (offset: number) => (at: number) =>
+        codePointOfOctet(input, within(at, offset, octets.length));
+      out.push(
+        { kind: 'UTF-8', text: octets, index: ofOctets(0), asGiven: input },
+        {
+          kind: 'a view of UTF-8',
+          text: among(octets).subarray(before.length, before.length + octets.length),
+          index: ofOctets(0),
+          asGiven: input,
+        },
+        {
+          kind: 'a range of UTF-8',
+          text: among(octets),
+          from: before.length,
+          to: before.length + octets.length,
+          index: ofOctets(before.length),
+          asGiven: input,
+        },
+      );
+    }
+  } else if (c.octets !== undefined) {
+    // Octets that are no UTF-8: the index a case states counts them, as the port's does.
+    const octets = c.octets;
+    const asGiven = String.fromCharCode(...octets);
+    const ofOctets = (offset: number) => (at: number) => within(at, offset, octets.length);
+    out.push(
+      { kind: 'octets', text: octets, index: ofOctets(0), asGiven },
+      {
+        kind: 'a view of octets',
+        text: among(octets).subarray(before.length, before.length + octets.length),
+        index: ofOctets(0),
+        asGiven,
+      },
+      {
+        kind: 'a range of octets',
+        text: among(octets),
+        from: before.length,
+        to: before.length + octets.length,
+        index: ofOctets(before.length),
+        asGiven,
+      },
+    );
+  }
+  return out;
+}
+
+/** The arguments of a read of `given`. */
+function readArgs(entry: ReadEntry, given: Given): readonly unknown[] {
+  const range = given.from === undefined ? [] : [given.from, given.to];
+  return [given.text, ...(entry.extra ?? []), ...(entry.ranged === false ? [] : range)];
+}
+
+/** Whether a read is asked of `form`: a read of no range is asked of a whole text alone. */
+function asksRead(entry: ReadEntry, form: string): boolean {
+  return entry.ranged !== false || !form.includes('range');
+}
+
+/** The reasons and constraints the README lists as limits of `format`. */
+function limitNames(hub: Hub, format: string): readonly string[] {
+  return hub.readme.limits.filter((l) => l.reads.includes(format)).map((l) => l.refusal);
+}
+
+/** Whether the text a case reads begins with `-`. */
+function negative(c: HubCase): boolean {
+  return c.input === undefined ? c.octets?.[0] === 0x2d : c.input.startsWith('-');
+}
+
+/** The lengths of a format that count the text, its two units' among them. */
+function textLengths(format: Format): readonly string[] {
+  return LENGTH_CONSTRAINTS.filter(
+    (length) =>
+      format.textConstraints?.includes(length) === true ||
+      format.twoUnitLengths?.includes(length) === true,
   );
 }
 
-/** A refusal as a difference states it. */
-export function refusalText(refusal: Refusal | CaseRefusal): string {
-  if ('constraint' in refusal) {
-    const count = refusal.count === undefined ? '' : ` of the count ${String(refusal.count)}`;
-    const bound = 'bound' in refusal ? ` and the bound ${String(refusal.bound)}` : '';
-    return `a refusal for the constraint ${refusal.constraint}${count}${bound}`;
-  }
-  if ('options' in refusal) return 'a refusal of the options';
-  const at = refusal.index === undefined ? 'at no index' : `at ${String(refusal.index)}`;
-  return `${String(refusal.reason)} ${at}`;
+/**
+ * Whether the constraint a text read is refused for is on the value, so that the text is read
+ * again: a constraint not on the text, or a length of two units the case states no count of,
+ * which the value written out broke.
+ */
+export function onValue(format: Format, refused: Refusal): boolean {
+  const constraint = refused.constraint;
+  if (constraint === undefined) return false;
+  if (format.twoUnitLengths?.includes(constraint) === true) return refused.count === undefined;
+  return format.textConstraints?.includes(constraint) !== true;
+}
+
+function limitFigures(hub: Hub, c: HubCase, limit: string): readonly (number | bigint)[] {
+  return hub.adapter.limitBounds?.(c.format, limit, negative(c)) ?? [];
 }
 
 /**
- * The kinds of a write's refusal (the contract's The kind of a write's refusal): a writer's reason
- * with the refusal for a value the form cannot write, a reason of a read with the syntax refusal
- * or the limit refusal, and a constraint with the constraint refusal.
+ * The refusal the contract asks of a read of `c`: its reason, with the syntax refusal or the
+ * limit refusal where the README lists it, at its index or at none; or its constraint, with the
+ * constraint refusal or the limit refusal, its count or none, and a length's bound or a limit's
+ * figures.
  */
-export type WriteKind = 'unwritable' | 'syntax' | 'limit' | 'constraint';
-
-/**
- * What one write answered: the text it wrote, or a refusal of a kind, named as a case names it,
- * with a length's count and its bound, the figure the length was held to, where the refusal
- * carries them.
- */
-export type WriteAnswer =
-  | { readonly text: string }
-  | {
-      readonly kind: WriteKind;
-      readonly name: string;
-      readonly count?: number;
-      readonly bound?: number | bigint;
+export function readExpected(hub: Hub, c: HubCase, refused: Refusal): Expected {
+  const limits = limitNames(hub, c.format);
+  if (refused.reason !== undefined) {
+    const limit = limits.includes(refused.reason);
+    return {
+      kind: limit ? 'limit' : 'syntax',
+      name: refused.reason,
+      index: refused.index ?? null,
+      count: 'absent',
+      ...(limit ? { bounds: limitFigures(hub, c, refused.reason) } : {}),
     };
-
-/** A write's answer as a difference states it. */
-export function writeAnswerText(answer: WriteAnswer): string {
-  if ('text' in answer) return JSON.stringify(answer.text);
-  const count = answer.count === undefined ? '' : ` of the count ${String(answer.count)}`;
-  const bound = answer.bound === undefined ? '' : ` and the bound ${String(answer.bound)}`;
-  return `${answer.kind} ${answer.name}${count}${bound}`;
-}
-
-/**
- * The answer the contract asks of a write that `refused` states, of `format`, whose reasons that
- * are limits are `limits`: a writer's reason as a value the form cannot write, whether a read has a
- * reason of its name or not; a limit's reason with the limit refusal; any other reason with the
- * syntax refusal; a constraint with the constraint refusal, its `count` where the case states one,
- * and of a length the bound `lengthBounds` gives it.
- */
-export function expectedRefusal(
-  refused: Refusal,
-  format: Format,
-  limits: readonly string[],
-  lengthBounds: Readonly<Record<string, number>> = {},
-): WriteAnswer {
-  const { reason, constraint } = refused;
-  if (reason !== undefined) {
-    const kind: WriteKind =
-      format.writerReasons?.includes(reason) === true
-        ? 'unwritable'
-        : limits.includes(reason)
-          ? 'limit'
-          : 'syntax';
-    return { kind, name: reason };
   }
-  const name = constraint ?? '';
-  const bound = lengthBounds[name];
+  const name = refused.constraint ?? '';
+  const limit = limits.includes(name);
+  const declaredCount = hub.adapter.declared?.[COUNT_CAPABILITY] !== undefined;
   return {
-    kind: 'constraint',
+    kind: limit ? 'limit' : 'constraint',
     name,
-    ...(refused.count === undefined ? {} : { count: refused.count }),
-    ...(bound === undefined ? {} : { bound }),
+    count: declaredCount ? 'free' : countRule(refused),
+    ...(limit ? { bounds: limitFigures(hub, c, name) } : constraintBounds(hub, c, name)),
   };
 }
 
 /**
- * The writes asked of one value, each held as it is asked to `expected`: its text, or its refusal's
- * kind and name, its count where `expected` holds one, and its bound where `expected` holds one.
- * `answerOf` is the library's refusal in what a write threw, as a case states one, or `undefined`
- * where it is none, which fails the case. `asked` names each entry point asked, so that a judge
- * that asked none is seen; one made `again` tells the tally of each.
+ * The refusal the contract asks of a write that `refused` states (The kind of a write's refusal):
+ * a writer's reason with the refusal for a value the form cannot write; a reason the README lists
+ * as a limit with the limit refusal; any other reason with the syntax refusal; a constraint with
+ * the constraint refusal, or the limit refusal where it is a limit, and `count` its count. No
+ * index is compared.
  */
-export class WriteJudge {
-  readonly asked: string[] = [];
-
-  constructor(
-    readonly expected: WriteAnswer,
-    private readonly out: string[],
-    private readonly answerOf: (thrown: unknown) => WriteAnswer | undefined,
-    private readonly again = false,
-  ) {}
-
-  private asking(name: string): void {
-    this.asked.push(name);
-    const entry = name.slice(name.lastIndexOf('.') + 1);
-    noteAsked(this.again ? `${entry} again` : entry);
-    if (this.again) askedAgain();
+export function writeExpected(hub: Hub, c: HubCase, refused: Refusal, count: CountRule): Expected {
+  const format = hub.formats[c.format];
+  const limits = limitNames(hub, c.format);
+  if (refused.reason !== undefined) {
+    const kind: RefusalKind =
+      format?.writerReasons.includes(refused.reason) === true
+        ? 'unwritable'
+        : limits.includes(refused.reason)
+          ? 'limit'
+          : 'syntax';
+    return { kind, name: refused.reason, count: 'absent' };
   }
+  const name = refused.constraint ?? '';
+  const limit = limits.includes(name);
+  return {
+    kind: limit ? 'limit' : 'constraint',
+    name,
+    count: hub.adapter.declared?.[COUNT_CAPABILITY] !== undefined ? 'free' : count,
+    ...(limit ? { bounds: limitFigures(hub, c, name) } : constraintBounds(hub, c, name)),
+  };
+}
 
-  /** A write that answers a text or throws. */
-  write(name: string, write: () => string): void {
-    this.asking(name);
-    const outcome = outcomeOf(write);
-    if ('thrown' in outcome) {
-      const answer = this.answerOf(outcome.thrown);
-      if (answer === undefined) {
-        this.out.push(
-          `${name} threw ${describeThrown(outcome.thrown)}, expected ${writeAnswerText(this.expected)}`,
-        );
+/**
+ * The figures a refusal for `name`, a constraint on the value, carries as its bound: the option as
+ * the case sets it, where it is a number, or the figure it holds by default; none where it is
+ * neither, which no figure is compared of.
+ */
+function valueBounds(hub: Hub, c: HubCase, name: string): readonly (number | bigint)[] | undefined {
+  const set = c.options?.[name];
+  const figure =
+    typeof set === 'number'
+      ? set
+      : set === undefined
+        ? hub.adapter.formats[c.format]?.optionDefault?.(name)
+        : undefined;
+  return figure === undefined ? undefined : [figure, BigInt(figure)];
+}
+
+/** The figures a refusal for a constraint carries as its bound: of a length, or of the value. */
+function constraintBounds(
+  hub: Hub,
+  c: HubCase,
+  name: string,
+): { readonly bounds?: readonly (number | bigint)[] } {
+  if (LENGTH_CONSTRAINTS.includes(name)) {
+    const bound = lengthBound(hub.readme, c.format, c.options, name);
+    return bound === undefined ? {} : { bounds: [bound] };
+  }
+  const figures = valueBounds(hub, c, name);
+  return figures === undefined ? {} : { bounds: figures };
+}
+
+/** The count rule of a refusal a case states: its count, or none. */
+function countRule(refused: Refusal): CountRule {
+  return refused.count === undefined ? 'absent' : { is: refused.count };
+}
+
+/**
+ * What differs between the port's refusal and the one the contract asks, or `undefined`: its
+ * kind, its name, whether the reader's caller refusal or the library's made it, its index, its
+ * count, and its bound where it carries one. `index` maps the port's index to the case's.
+ */
+export function refusalDiffers(
+  port: PortRefusal,
+  expected: Expected,
+  caller: boolean,
+  index?: (at: number) => number,
+): string | undefined {
+  const asConstraint = port.kind === 'constraint' || expected.name !== expected.name.toUpperCase();
+  const named = asConstraint
+    ? namesConstraint(port.name, expected.name)
+    : port.name === expected.name;
+  if (port.kind !== expected.kind || !named) return 'another kind or name';
+  if (port.caller !== caller) {
+    return caller
+      ? "the library's refusal, and not the reader's caller refusal"
+      : "the reader's caller refusal, and not the library's";
+  }
+  if (expected.index === null && port.index !== undefined) {
+    return 'an index, where the refusal names no position';
+  }
+  if (typeof expected.index === 'number') {
+    const stated = port.index;
+    if (stated === undefined) return 'no index';
+    const at = outcomeOf(() => (index === undefined ? stated : index(stated)));
+    if ('thrown' in at) return `an index at no place: ${describeThrown(at.thrown)}`;
+    if (at.value !== expected.index) return `the index ${String(at.value)}`;
+  }
+  const rule = expected.count;
+  if (rule === 'absent') {
+    if (port.count !== undefined) return 'a count, where the refusal holds none';
+  } else if (rule !== 'free') {
+    if ('is' in rule) {
+      if (countDiffers(rule.is, port.count)) return `the count ${String(port.count)}`;
+    } else {
+      TALLY.counts++;
+      if (port.count === undefined || !breaks(rule.length, rule.breaks, port.count)) {
+        return `the count ${String(port.count)}, which breaks no ${rule.length} of ${String(rule.breaks)}`;
+      }
+    }
+  }
+  const bound = port.bound;
+  if (bound !== undefined && expected.bounds !== undefined && !expected.bounds.includes(bound)) {
+    return `the bound ${String(bound)}`;
+  }
+  return undefined;
+}
+
+/** What a write is asked to answer, as a difference states it. */
+function expectedText(expected: WriteExpected): string {
+  if ('text' in expected) return JSON.stringify(expected.text);
+  const rule = expected.count;
+  const count =
+    rule === 'absent' || rule === 'free'
+      ? ''
+      : 'is' in rule
+        ? ` of the count ${String(rule.is)}`
+        : ` of a count that breaks ${rule.length} ${String(rule.breaks)}`;
+  const at =
+    expected.index === undefined
+      ? ''
+      : expected.index === null
+        ? ' at no index'
+        : ` at ${String(expected.index)}`;
+  return `${expected.kind} ${expected.name}${at}${count}`;
+}
+
+/**
+ * The formats a case's question is asked of: the one its options make, the standard where it
+ * sets none and `standard` allows, and the one made with the reader's caller refusals.
+ */
+function askedFormats(
+  hub: Hub,
+  fa: FormatAdapter,
+  options: Options | undefined,
+  out: string[],
+  standard = true,
+): readonly Asked[] {
+  const asked: Asked[] = [];
+  const made = outcomeOf(() => fa.make(options, false));
+  if ('thrown' in made) {
+    out.push(`${fa.factory} threw ${describeThrown(made.thrown)}, and the case makes a format`);
+    return asked;
+  }
+  asked.push({ name: fa.factory, format: made.value, caller: false });
+  if (standard && options === undefined && fa.standard !== undefined) {
+    asked.push({ name: fa.standard.name, format: fa.standard.format, caller: false });
+  }
+  const callerAsLibrary = hub.plant?.callerAsLibrary === true;
+  const caller = outcomeOf(() => fa.make(options, !callerAsLibrary));
+  const name = `${fa.factory} with the reader's refusals`;
+  if ('thrown' in caller) {
+    out.push(`${name} threw ${describeThrown(caller.thrown)}`);
+  } else {
+    asked.push({ name, format: caller.value, caller: true });
+  }
+  return asked;
+}
+
+/** Holds one read of one form, by one format, to the case. */
+function judgeRead(
+  hub: Hub,
+  fa: FormatAdapter,
+  c: HubCase,
+  entry: ReadEntry,
+  given: Given,
+  asked: Asked,
+  out: string[],
+): void {
+  if (hub.plant?.drop === entry.name) return;
+  const name = `${asked.name}.${entry.name}(${given.kind})`;
+  noteAsked(`${entry.name}(${given.kind})`);
+  const outcome = outcomeOf(() => callMember(asked.format, entry.name, readArgs(entry, given)));
+  const whether = hub.formats[c.format]?.answersWhether === true;
+  const refused = whether ? undefined : c.refused;
+  const expected = refused === undefined ? undefined : readExpected(hub, c, refused);
+  const answerOf = entry.answer ?? fa.valueFields ?? ((a: unknown) => a as Json);
+  const accepted = (value: unknown): void => {
+    if (c.accepted === undefined) return;
+    const want =
+      entry.expected === undefined ? c.accepted : entry.expected(c.accepted, given.asGiven);
+    const got = outcomeOf(() => answerOf(value));
+    if ('thrown' in got) {
+      out.push(`${name} answered what is no answer of the case: ${describeThrown(got.thrown)}`);
+      return;
+    }
+    const differs = jsonDiffers(got.value, want);
+    if (differs !== undefined) out.push(`${name} read ${differs}`);
+    if (entry.end !== undefined && given.to !== undefined) {
+      const end = entry.end(value);
+      if (end !== given.to) {
+        out.push(`${name} ended at ${String(end)}, expected ${String(given.to)}`);
+      }
+    }
+  };
+  switch (entry.kind) {
+    case 'raising':
+      if (expected === undefined) {
+        if ('thrown' in outcome) {
+          out.push(`${name} threw ${describeThrown(outcome.thrown)}, expected accepted`);
+        } else {
+          accepted(outcome.value);
+        }
+      } else if ('value' in outcome) {
+        out.push(`${name} accepted, expected ${expectedText(expected)}`);
+      } else {
+        refusedWith(fa, name, outcome.thrown, expected, asked.caller, given.index, out);
+      }
+      return;
+    case 'quiet':
+      if ('thrown' in outcome) {
+        out.push(`${name} threw ${describeThrown(outcome.thrown)}, and it raises nothing`);
+      } else if (expected !== undefined) {
+        if (outcome.value !== undefined) {
+          out.push(`${name} accepted, expected ${expectedText(expected)}`);
+        }
+      } else if (outcome.value === undefined) {
+        out.push(`${name} refused, expected accepted`);
+      } else {
+        accepted(outcome.value);
+      }
+      return;
+    case 'whether': {
+      const want = whether ? c.accepted === true : expected === undefined;
+      if ('thrown' in outcome) {
+        out.push(`${name} threw ${describeThrown(outcome.thrown)}, and it raises nothing`);
+      } else if (outcome.value !== want) {
+        out.push(`${name} answered ${answerText(outcome.value)}, expected ${String(want)}`);
+      }
+      return;
+    }
+    case 'refusal': {
+      if ('thrown' in outcome) {
+        out.push(`${name} threw ${describeThrown(outcome.thrown)}, and it raises nothing`);
         return;
       }
-      this.judge(name, answer);
-      return;
-    }
-    if (typeof outcome.value !== 'string') {
-      this.out.push(`${name} answered ${answerText(outcome.value)}, which is no text`);
-      return;
-    }
-    this.judge(name, { text: outcome.value });
-  }
-
-  /** The check of a write, true exactly where the write succeeds. */
-  check(name: string, writable: boolean): void {
-    this.asking(name);
-    const expected = 'text' in this.expected;
-    if (writable !== expected) {
-      this.out.push(`${name} answered ${String(writable)}, expected ${String(expected)}`);
-    }
-  }
-
-  private judge(name: string, answer: WriteAnswer): void {
-    const expected = this.expected;
-    if ('text' in expected) {
-      if (!('text' in answer)) {
-        this.out.push(
-          `${name} refused, ${writeAnswerText(answer)}, expected ${writeAnswerText(expected)}`,
-        );
-      } else if (answer.text !== expected.text) {
-        this.out.push(
-          `${name} wrote ${writeAnswerText(answer)}, expected ${writeAnswerText(expected)}`,
+      const answer = outcome.value;
+      if (expected === undefined) {
+        if (answer !== undefined) {
+          out.push(`${name} answered ${answerText(answer)} of a text accepted`);
+        }
+        return;
+      }
+      if (typeof answer !== 'object' || answer === null) {
+        out.push(`${name} answered ${answerText(answer)}, expected ${expectedText(expected)}`);
+        return;
+      }
+      if (!Object.isFrozen(answer)) out.push(`${name} answered data that is not frozen`);
+      const port = entry.refusal?.(answer);
+      const differs =
+        port === undefined ? 'no refusal' : refusalDiffers(port, expected, false, given.index);
+      if (differs !== undefined) {
+        out.push(
+          `${name} answered ${answerText(answer)}: ${differs}, expected ${expectedText(expected)}`,
         );
       }
       return;
-    }
-    if ('text' in answer) {
-      this.out.push(
-        `${name} wrote ${writeAnswerText(answer)}, expected ${writeAnswerText(expected)}`,
-      );
-      return;
-    }
-    if (
-      answer.kind !== expected.kind ||
-      answer.name !== expected.name ||
-      (expected.count !== undefined && countDiffers(expected.count, answer.count)) ||
-      (expected.bound !== undefined && answer.bound !== expected.bound)
-    ) {
-      this.out.push(
-        `${name} refused, ${writeAnswerText(answer)}, expected ${writeAnswerText(expected)}`,
-      );
     }
   }
 }
 
-/** What differs between two JSON values, compared member by member, or `undefined`. */
-export function jsonDiffers(actual: Json, expected: Json): string | undefined {
-  return jsonText(actual) === jsonText(expected)
-    ? undefined
-    : `${jsonText(actual)}, expected ${jsonText(expected)}`;
+/** Holds what a read threw to the refusal expected. */
+function refusedWith(
+  fa: FormatAdapter,
+  name: string,
+  thrown: unknown,
+  expected: Expected,
+  caller: boolean,
+  index: ((at: number) => number) | undefined,
+  out: string[],
+): void {
+  const port = fa.refusal(thrown);
+  if (port === undefined) {
+    out.push(`${name} threw ${describeThrown(thrown)}, expected ${expectedText(expected)}`);
+    return;
+  }
+  const differs = refusalDiffers(port, expected, caller, index);
+  if (differs !== undefined) {
+    out.push(
+      `${name} refused with ${portRefusalText(port)}: ${differs}, expected ${expectedText(expected)}`,
+    );
+  }
+}
+
+/** What a sink holds before a write, which a write keeps. */
+export const SINK_PREFIX = 'kept:';
+/** What every octet of a destination holds before a write, and keeps where it is not written. */
+export const OCTET_FILL = 0xa5;
+/** Where in its destination a write into octets is asked to begin. */
+export const OCTET_OFFSET = 3;
+
+/**
+ * The writes of one value, `fields` as a case states it and `held` the port's, by every format of
+ * `writers`, and their checks, each held to `expected`; `again` names them as a write asked again.
+ */
+function judgeWrites(
+  hub: Hub,
+  fa: FormatAdapter,
+  writers: readonly Asked[],
+  fields: Json,
+  held: unknown,
+  expected: WriteExpected,
+  out: string[],
+  again = false,
+): void {
+  const verdictAlone = hub.adapter.declared?.[WRITE_REASONS_CAPABILITY] !== undefined;
+  const suffix = again ? ' again' : '';
+  for (const asked of writers) {
+    for (const entry of fa.writes ?? []) {
+      if (entry.args(fields, held) === undefined) continue;
+      if (hub.plant?.drop !== entry.name) {
+        noteAsked(`${entry.name}${suffix}`);
+        if (again) askedAgain();
+        const name = `${asked.name}.${entry.name}${suffix}`;
+        judgeWrite(fa, entry, asked, name, fields, held, expected, verdictAlone, out);
+      }
+      const check = entry.check;
+      if (check !== undefined && hub.plant?.drop !== check) {
+        noteAsked(`${check}${suffix}`);
+        const args =
+          entry.checkArgs === undefined ? entry.args(fields, held) : entry.checkArgs(fields, held);
+        const answer = outcomeOf(() => callMember(asked.format, check, args ?? []));
+        const want = 'text' in expected;
+        if (!('value' in answer) || answer.value !== want) {
+          const name = `${asked.name}.${check}${suffix}`;
+          out.push(`${name} ${outcomeText(answer)}, expected ${String(want)}`);
+        }
+      }
+    }
+  }
+}
+
+/** Holds one write to what it is asked to answer, its sink or its octets among it. */
+function judgeWrite(
+  fa: FormatAdapter,
+  entry: WriteEntry,
+  asked: Asked,
+  name: string,
+  fields: Json,
+  held: unknown,
+  expected: WriteExpected,
+  verdictAlone: boolean,
+  out: string[],
+): void {
+  const into = entry.into ?? 'text';
+  const want = 'text' in expected ? expected.text : undefined;
+  const sink = into === 'sink' ? fa.sink : undefined;
+  if (into === 'sink' && sink === undefined) {
+    out.push(`${name} writes into a sink, and the adapter makes none`);
+    return;
+  }
+  const kept = sink?.make(SINK_PREFIX);
+  let destination: Uint8Array | undefined;
+  if (into === 'octets') {
+    const room = want === undefined ? 4096 : new TextEncoder().encode(want).length;
+    destination = new Uint8Array(OCTET_OFFSET + room + OCTET_OFFSET).fill(OCTET_FILL);
+  }
+  const place: Place | undefined =
+    into === 'sink'
+      ? { sink: kept }
+      : destination === undefined
+        ? undefined
+        : { destination, offset: OCTET_OFFSET };
+  const args = entry.args(fields, held, place) ?? [];
+  const outcome = outcomeOf(() => callMember(asked.format, entry.name, args));
+  const left = sink === undefined ? undefined : sink.text(kept);
+  if ('thrown' in outcome) {
+    const port = fa.refusal(outcome.thrown);
+    if (port === undefined) {
+      out.push(
+        `${name} threw ${describeThrown(outcome.thrown)}, expected ${expectedText(expected)}`,
+      );
+      return;
+    }
+    if ('text' in expected) {
+      out.push(`${name} refused with ${portRefusalText(port)}, expected ${expectedText(expected)}`);
+    } else if (!verdictAlone) {
+      const differs = refusalDiffers(port, expected, asked.caller);
+      if (differs !== undefined) {
+        const refused = portRefusalText(port);
+        out.push(`${name} refused with ${refused}: ${differs}, expected ${expectedText(expected)}`);
+      }
+    }
+    // A refused write writes nothing.
+    if (sink !== undefined && left !== SINK_PREFIX) {
+      out.push(`${name} refused and left ${JSON.stringify(left)} in a sink that held "kept:"`);
+    }
+    if (destination?.some((octet) => octet !== OCTET_FILL) === true) {
+      out.push(`${name} refused and changed the octets of its destination`);
+    }
+    return;
+  }
+  if (want === undefined) {
+    out.push(`${name} ${outcomeText(outcome)}, expected ${expectedText(expected)}`);
+    return;
+  }
+  if (into === 'text') {
+    if (outcome.value !== want) {
+      out.push(`${name} wrote ${answerText(outcome.value)}, expected ${JSON.stringify(want)}`);
+    }
+    return;
+  }
+  if (sink !== undefined) {
+    if (left !== `${SINK_PREFIX}${want}`) {
+      const wanted = JSON.stringify(`${SINK_PREFIX}${want}`);
+      out.push(`${name} left ${JSON.stringify(left)} in its sink, expected ${wanted}`);
+    }
+    return;
+  }
+  const octets = new TextEncoder().encode(want);
+  const end = OCTET_OFFSET + octets.length;
+  if (outcome.value !== end) {
+    out.push(`${name} answered the end ${answerText(outcome.value)}, expected ${String(end)}`);
+  }
+  const all = destination ?? new Uint8Array(0);
+  const wrote = all.subarray(OCTET_OFFSET, end);
+  if (base16(wrote) !== base16(octets)) {
+    out.push(`${name} wrote the octets ${base16(wrote)}, expected ${base16(octets)}`);
+  }
+  const about = [...all.subarray(0, OCTET_OFFSET), ...all.subarray(end)];
+  if (about.some((octet) => octet !== OCTET_FILL)) {
+    out.push(`${name} changed octets outside what it wrote`);
+  }
+}
+
+/** The write of a text, by each format asked, held to the case's read. */
+function judgeWriteText(
+  hub: Hub,
+  fa: FormatAdapter,
+  c: HubCase,
+  asked: readonly Asked[],
+  out: string[],
+): void {
+  const input = c.input;
+  const entry = fa.writeText;
+  if (input === undefined || entry === undefined) return;
+  const expected = c.refused === undefined ? undefined : readExpected(hub, c, c.refused);
+  const index = (at: number) => codePointIndex(input, within(at, 0, input.length));
+  for (const each of asked) {
+    if (hub.plant?.drop !== entry.name) {
+      noteAsked(entry.name);
+      const name = `${each.name}.${entry.name}`;
+      const outcome: Outcome<unknown> = outcomeOf((): unknown =>
+        callMember(each.format, entry.name, [input]),
+      );
+      if (expected === undefined) {
+        if (!('value' in outcome) || outcome.value !== input) {
+          out.push(`${name} ${outcomeText(outcome)}, expected the text as given`);
+        }
+      } else if ('value' in outcome) {
+        out.push(`${name} wrote ${answerText(outcome.value)}, expected ${expectedText(expected)}`);
+      } else {
+        refusedWith(fa, name, outcome.thrown, expected, each.caller, index, out);
+      }
+    }
+    const check = entry.check;
+    if (check !== undefined && hub.plant?.drop !== check) {
+      noteAsked(check);
+      const answer = outcomeOf(() => callMember(each.format, check, [input]));
+      const want = expected === undefined;
+      if (!('value' in answer) || answer.value !== want) {
+        out.push(`${each.name}.${check} ${outcomeText(answer)}, expected ${String(want)}`);
+      }
+    }
+  }
+}
+
+/** The value `fa`'s value read gives of `text` by `format`, or what the read threw. */
+function readValue(fa: FormatAdapter, format: object, text: Text): Outcome<unknown> {
+  const entry =
+    fa.reads.find((e) => e.name === fa.valueRead) ?? fa.reads.find((e) => e.kind === 'raising');
+  if (entry === undefined) return { thrown: new TypeError('the adapter names no raising read') };
+  return outcomeOf(() => callMember(format, entry.name, [text, ...(entry.extra ?? [])]));
+}
+
+/** The value read, as a case's `value` states one. */
+function valueFields(fa: FormatAdapter, held: unknown): Json {
+  return fa.valueFields === undefined ? (held as Json) : fa.valueFields(held);
+}
+
+/** The options but `left`. */
+function without(options: Options | undefined, left: readonly string[]): Options {
+  return Object.fromEntries(Object.entries(options ?? {}).filter(([o]) => !left.includes(o)));
+}
+
+/** A spelling out of bounds, and what it asks of the write of the value read. */
+export interface Spelling {
+  /** The bound `written` breaks, as the case names it. */
+  readonly bound: string;
+  /** Whether the case sets it, so that the format of its options but that one writes `written`. */
+  readonly set: boolean;
+  /** The refusal of the write under the case's options, or none where it writes `written`. */
+  readonly expected?: Expected;
+}
+
+/**
+ * A spelling out of bounds of an accepted case's `written`: the bound it breaks, set or by
+ * default, and the refusal the write of the value read is asked to give; a length first, then a
+ * run of digits, then a text's exact value, which the case sets and whose partner, where the suite
+ * holds one, asks the refusal. `undefined` where it is none.
+ */
+export function spellingOutOfBounds(hub: Hub, c: HubCase): Spelling | undefined {
+  const written = c.written;
+  const format = hub.formats[c.format];
+  const fa = hub.adapter.formats[c.format];
+  if (written === undefined || format === undefined || fa === undefined) return undefined;
+  const count = codePointLength(written);
+  for (const length of textLengths(format)) {
+    const bound = lengthBound(hub.readme, c.format, c.options, length);
+    if (bound !== undefined && breaks(length, bound, count)) {
+      return {
+        bound: length,
+        set: c.options?.[length] !== undefined,
+        expected: writeExpected(hub, c, { constraint: length }, { is: count }),
+      };
+    }
+  }
+  for (const row of hub.readme.digitBounds) {
+    if (!row.formats.includes(c.format)) continue;
+    const set = c.options?.[row.option];
+    const figure = typeof set === 'number' ? set : fa.optionDefault?.(row.option);
+    const run = fa.digitRun?.(row.option, written);
+    if (figure !== undefined && run !== undefined && run > figure) {
+      const limit = limitNames(hub, c.format).includes(row.reason);
+      return {
+        bound: row.option,
+        set: set !== undefined,
+        expected: { kind: limit ? 'limit' : 'syntax', name: row.reason, count: 'absent' },
+      };
+    }
+  }
+  for (const row of hub.readme.exactBounds) {
+    if (!row.formats.includes(c.format) || c.options?.[row.name] === undefined) continue;
+    const partner = partnerOf(hub.partners, c, row.name);
+    return {
+      bound: row.name,
+      set: true,
+      ...(partner === undefined
+        ? {}
+        : { expected: writeExpected(hub, c, { constraint: row.name }, 'free') }),
+    };
+  }
+  return undefined;
+}
+
+/**
+ * What an accepted text asks of the writes: the value read is written as the case writes it, by
+ * every format of the case's options, and that text is read back to the value. In a spelling out
+ * of bounds, each write is refused for the bound, and where the case sets it, the formats of its
+ * options but that one write `written`.
+ */
+function judgeWritten(hub: Hub, fa: FormatAdapter, c: HubCase, out: string[]): void {
+  const format = hub.formats[c.format];
+  const written = c.written ?? (format?.writesByText === true ? c.input : undefined);
+  const text = c.input ?? c.octets;
+  if (format?.writesByText === true && c.input !== undefined && c.refused !== undefined) {
+    // The value of such a format is its text, so a write of it refuses as the read of it does,
+    // and no index is compared.
+    const { index: _index, ...refusal } = readExpected(hub, c, c.refused);
+    const fields: Json = c.input;
+    const held = outcomeOf(() => (fa.value === undefined ? fields : fa.value(fields)));
+    if (!('value' in held)) return;
+    judgeWrites(hub, fa, askedFormats(hub, fa, c.options, out), fields, held.value, refusal, out);
+    return;
+  }
+  if (c.refused !== undefined || written === undefined || text === undefined) return;
+  const made = outcomeOf(() => fa.make(c.options, false));
+  if ('thrown' in made) return;
+  const read = readValue(fa, made.value, text);
+  if ('thrown' in read) return;
+  const held = read.value;
+  const fields = valueFields(fa, held);
+  const spelling = c.written === undefined ? undefined : spellingOutOfBounds(hub, c);
+  const writers = askedFormats(hub, fa, c.options, out);
+  if (spelling === undefined) {
+    judgeWrites(hub, fa, writers, fields, held, { text: written }, out);
+    readBack(hub, fa, c.options, written, fields, out);
+    return;
+  }
+  judgeWrites(hub, fa, writers, fields, held, spelling.expected ?? { text: written }, out);
+  if (!spelling.set) return;
+  const options = without(c.options, [spelling.bound]);
+  const others = askedFormats(hub, fa, options, out, false);
+  judgeWrites(hub, fa, others, fields, held, { text: written }, out);
+  readBack(hub, fa, options, written, fields, out);
+}
+
+/** The text written, read back by the format that wrote it, as the value it was written from. */
+function readBack(
+  hub: Hub,
+  fa: FormatAdapter,
+  options: Options | undefined,
+  written: string,
+  fields: Json,
+  out: string[],
+): void {
+  if (hub.plant?.drop === 'read back') return;
+  noteAsked('read back');
+  const made = outcomeOf(() => fa.make(options, false));
+  const back = 'value' in made ? readValue(fa, made.value, written) : made;
+  const value = 'value' in back ? outcomeOf(() => valueFields(fa, back.value)) : back;
+  if (!('value' in value) || jsonDiffers(value.value, fields) !== undefined) {
+    out.push(`the text written was read back: ${outcomeText(value)}`);
+  }
+}
+
+/**
+ * A text refused for a constraint on the value: it is read again with the case's options but those
+ * that name a constraint on the value, and that value is judged by all the options and written by
+ * every format of all of them, each refused for the case's constraint, or for a length the case
+ * sets that the text the write would write breaks, whose count is not compared.
+ */
+function judgeConstraint(hub: Hub, fa: FormatAdapter, c: HubCase, out: string[]): void {
+  const format = hub.formats[c.format];
+  const refused = c.refused;
+  const text = c.input ?? c.octets;
+  if (format === undefined || refused === undefined || text === undefined) return;
+  if (!onValue(format, refused)) return;
+  const constraint = refused.constraint ?? '';
+  const onText = (option: string) =>
+    format.textConstraints?.includes(option) === true ||
+    (format.twoUnitLengths?.includes(option) === true && option !== constraint);
+  const left = format.constraints.filter((option) => !onText(option));
+  const again = without(c.options, left);
+  const options = fa.readAgain === undefined ? again : fa.readAgain(again);
+  if (hub.plant?.drop === 'read again') return;
+  noteAsked('read again');
+  const made = outcomeOf(() => fa.make(options, false));
+  const read = 'value' in made ? readValue(fa, made.value, text) : made;
+  if (!('value' in read)) {
+    noteAsked(NOTHING_READ_AGAIN);
+    askedAgain();
+    return;
+  }
+  const held = read.value;
+  const fields = valueFields(fa, held);
+  TALLY.readAgain = { fields, held };
+  judgeJudgement(hub, fa, c, held, constraint, out);
+  const expected = writtenAgain(hub, fa, c, refused, fields, held);
+  judgeWrites(hub, fa, askedFormats(hub, fa, c.options, out), fields, held, expected, out, true);
+}
+
+/**
+ * The refusal of a value read again, written under all a case's options: for a length the case
+ * sets that the text the write would write breaks, with no count compared; else for the case's
+ * constraint, with its count, or of a length of two units, a count that breaks its bound.
+ */
+function writtenAgain(
+  hub: Hub,
+  fa: FormatAdapter,
+  c: HubCase,
+  refused: Refusal,
+  fields: Json,
+  held: unknown,
+): Expected {
+  const format = hub.formats[c.format];
+  const constraint = refused.constraint ?? '';
+  // The text the write would write, by a format of the case's options but its constraints.
+  const bare = without(c.options, format?.constraints ?? []);
+  const plain = outcomeOf(() =>
+    fa.make(fa.readAgain === undefined ? bare : fa.readAgain(bare), false),
+  );
+  const entry = (fa.writes ?? []).find(
+    (w) => (w.into ?? 'text') === 'text' && w.args(fields, held) !== undefined,
+  );
+  const spelt =
+    'value' in plain && entry !== undefined
+      ? outcomeOf(() => callMember(plain.value, entry.name, entry.args(fields, held) ?? []))
+      : undefined;
+  const count =
+    spelt !== undefined && 'value' in spelt && typeof spelt.value === 'string'
+      ? codePointLength(spelt.value)
+      : undefined;
+  const broken =
+    count === undefined || format === undefined
+      ? undefined
+      : textLengths(format).find((length) => {
+          const set = c.options?.[length];
+          return typeof set === 'number' && breaks(length, set, count);
+        });
+  if (broken !== undefined && broken !== constraint) {
+    return writeExpected(hub, c, { constraint: broken }, 'free');
+  }
+  if (format?.twoUnitLengths?.includes(constraint) === true) {
+    const bound = lengthBound(hub.readme, c.format, c.options, constraint) ?? 0;
+    return writeExpected(hub, c, refused, { breaks: bound, length: constraint });
+  }
+  if (broken !== undefined) return writeExpected(hub, c, { constraint: broken }, 'free');
+  return writeExpected(hub, c, refused, countRule(refused));
+}
+
+/** The judgement of the value by the case's options names `constraint`, or none. */
+function judgeJudgement(
+  hub: Hub,
+  fa: FormatAdapter,
+  c: HubCase,
+  held: unknown,
+  constraint: string | undefined,
+  out: string[],
+): void {
+  const entry = fa.judgement;
+  if (entry === undefined || hub.plant?.drop === entry.name) return;
+  noteAsked(entry.name);
+  const made = outcomeOf(() => fa.make(c.options, false));
+  if ('thrown' in made) return;
+  const answer = outcomeOf(() =>
+    entry.broken(callMember(made.value, entry.name, entry.args(held))),
+  );
+  const named = 'value' in answer ? answer.value : undefined;
+  const fine =
+    constraint === undefined
+      ? 'value' in answer && named === undefined
+      : named !== undefined && namesConstraint(named, constraint);
+  if (!fine) {
+    out.push(
+      `${fa.factory}.${entry.name} ${outcomeText(answer)}, expected ${constraint ?? 'none'}`,
+    );
+  }
+}
+
+/** A case of options refused: each way of making a format of them refuses them. */
+function judgeOptionsRefused(hub: Hub, fa: FormatAdapter, c: HubCase, out: string[]): void {
+  const violations = fa.violations;
+  if (violations !== undefined && hub.plant?.drop !== violations.name) {
+    noteAsked(violations.name);
+    const judged = outcomeOf(() => violations.refuses(c.options));
+    if (!('value' in judged) || !judged.value) {
+      out.push(`${violations.name} ${outcomeText(judged)}, expected a refusal of the options`);
+    }
+  }
+  if (hub.plant?.drop === fa.factory) return;
+  for (const caller of [false, true]) {
+    noteAsked(fa.factory);
+    const made = outcomeOf(() => fa.make(c.options, caller));
+    if ('value' in made) {
+      out.push(`${fa.factory} made a format, expected a refusal of the options`);
+    } else if (!fa.refusesOptions(made.thrown)) {
+      out.push(`${fa.factory} threw ${describeThrown(made.thrown)}, expected a refusal of them`);
+    }
+  }
+}
+
+/** Every difference between the port and one case, of every question asked of it. */
+function judgeOne(hub: Hub, c: HubCase): string[] {
+  const fa = hub.adapter.formats[c.format];
+  if (fa === undefined) return [`no format of the adapter is ${c.format}`];
+  const out: string[] = [];
+  if (c.refused?.options === true) {
+    judgeOptionsRefused(hub, fa, c, out);
+    return out;
+  }
+  if (c.value !== undefined) {
+    const fields = c.value;
+    const held = outcomeOf(() => (fa.value === undefined ? fields : fa.value(fields)));
+    if ('thrown' in held) {
+      return [`the port's value of ${answerText(fields)} threw ${describeThrown(held.thrown)}`];
+    }
+    const expected: WriteExpected =
+      c.refused === undefined
+        ? { text: c.written ?? '' }
+        : writeExpected(hub, c, c.refused, countRule(c.refused));
+    const writers = askedFormats(hub, fa, c.options, out);
+    judgeWrites(hub, fa, writers, fields, held.value, expected, out);
+    return out;
+  }
+  const violations = fa.violations;
+  if (violations !== undefined && hub.plant?.drop !== violations.name) {
+    noteAsked(violations.name);
+    const judged = outcomeOf(() => violations.refuses(c.options));
+    if (!('value' in judged) || judged.value) {
+      out.push(`${violations.name} ${outcomeText(judged)}, and the case makes a format`);
+    }
+  }
+  const asked = askedFormats(hub, fa, c.options, out);
+  for (const given of givens(c, fa)) {
+    for (const each of asked) {
+      for (const entry of fa.reads) {
+        if (asksRead(entry, given.kind)) judgeRead(hub, fa, c, entry, given, each, out);
+      }
+    }
+  }
+  judgeWriteText(hub, fa, c, asked, out);
+  const text = c.input ?? c.octets;
+  if (c.refused === undefined && fa.judgement !== undefined && text !== undefined) {
+    const made = outcomeOf(() => fa.make(c.options, false));
+    const read = 'value' in made ? readValue(fa, made.value, text) : made;
+    if ('value' in read) judgeJudgement(hub, fa, c, read.value, undefined, out);
+  }
+  judgeWritten(hub, fa, c, out);
+  judgeConstraint(hub, fa, c, out);
+  out.push(...(fa.more?.(c) ?? []));
+  return out;
+}
+
+/**
+ * What the shape of a case asks of the reader, each entry point as the tally names it, stated
+ * from the case and the adapter's entries alone, not from what the judge does: every read of every
+ * form of its text, the write of a text of an input, the writes of the value read where it states
+ * `written`, of each host type that holds it, and its read back, the judgement of a value, and the
+ * read again of a text refused for a constraint on the value; a value's writes, of each host type
+ * that holds it; and of options refused, their judgement and the factory.
+ */
+export function requiredOf(hub: Hub, c: HubCase): readonly string[] {
+  const fa = hub.adapter.formats[c.format];
+  const format = hub.formats[c.format];
+  if (fa === undefined || format === undefined) return [];
+  const violations = fa.violations === undefined ? [] : [fa.violations.name];
+  if (c.refused?.options === true) return [...violations, fa.factory];
+  const writes = (fields: Json): readonly string[] => {
+    const held = outcomeOf(() => (fa.value === undefined ? fields : fa.value(fields)));
+    return 'value' in held ? writesOf(fa, fields, held.value) : [];
+  };
+  if (c.value !== undefined) return writes(c.value);
+  const out = [...violations];
+  for (const form of textForms(c, fa.readsOctets)) {
+    for (const entry of fa.reads) {
+      if (asksRead(entry, form)) out.push(`${entry.name}(${form})`);
+    }
+  }
+  if (c.input !== undefined && fa.writeText !== undefined) {
+    const check = fa.writeText.check;
+    out.push(fa.writeText.name, ...(check === undefined ? [] : [check]));
+  }
+  const judged = fa.judgement === undefined ? [] : [fa.judgement.name];
+  const written = c.written ?? (format.writesByText === true ? c.input : undefined);
+  if (c.refused === undefined) out.push(...judged);
+  if (c.refused === undefined && c.accepted !== undefined && written !== undefined) {
+    out.push(...writes(fa.acceptedValue === undefined ? c.accepted : fa.acceptedValue(c.accepted)));
+    const spelling = c.written === undefined ? undefined : spellingOutOfBounds(hub, c);
+    if (spelling === undefined || spelling.set) out.push('read back');
+  }
+  if (format.writesByText === true && c.input !== undefined && c.refused !== undefined) {
+    out.push(...writes(c.input));
+  }
+  if (c.refused !== undefined && onValue(format, c.refused)) out.push('read again');
+  out.push(...(fa.moreRequired?.(c) ?? []));
+  return out;
+}
+
+/** The writes of a value, and their checks, of each host type that holds it, by their names. */
+function writesOf(fa: FormatAdapter, fields: Json, held: unknown): readonly string[] {
+  return (fa.writes ?? [])
+    .filter((entry) => entry.args(fields, held) !== undefined)
+    .flatMap((entry) => [entry.name, ...(entry.check === undefined ? [] : [entry.check])]);
+}
+
+/**
+ * One case judged, with the judge's own faults added: a refusal that states a count whose count no
+ * entry point compared, a text refused for a constraint on the value of which nothing was written
+ * again, nor found unread again, and an entry point the case's shape asks that was never asked.
+ */
+export function judgeCase(hub: Hub, c: HubCase): string[] {
+  beginTally();
+  const out = [...judgeOne(hub, c)];
+  const counted = tally();
+  const declaredCount = hub.adapter.declared?.[COUNT_CAPABILITY] !== undefined;
+  if (c.refused?.count !== undefined && !declaredCount && counted.counts === 0) {
+    out.push('fault of the judge: it compared no count');
+  }
+  const format = hub.formats[c.format];
+  const refused = c.refused;
+  if (
+    c.value === undefined &&
+    refused !== undefined &&
+    format !== undefined &&
+    onValue(format, refused) &&
+    counted.again === 0
+  ) {
+    const constraint = refused.constraint ?? '';
+    out.push(`fault of the judge: it wrote nothing again of a text refused for ${constraint}`);
+  }
+  const required = [...requiredOf(hub, c), ...requiredAgain(hub, c, counted.readAgain)];
+  out.push(...unaskedFaults(required, counted.asked));
+  out.push(...unrequiredFaults(required, counted.asked));
+  return out;
+}
+
+/**
+ * What a value read again asks, where a text refused for a constraint on the value read again to
+ * one: its judgement, and each of its writes again, of each host type that holds it.
+ */
+function requiredAgain(
+  hub: Hub,
+  c: HubCase,
+  again: { readonly fields: Json; readonly held: unknown } | undefined,
+): readonly string[] {
+  const fa = hub.adapter.formats[c.format];
+  if (again === undefined || fa === undefined) return [];
+  return [
+    ...(fa.judgement === undefined ? [] : [fa.judgement.name]),
+    ...writesOf(fa, again.fields, again.held).map((entry) => `${entry} again`),
+  ];
+}
+
+// ── a run of a suite ────────────────────────────────────────────────────────────────────────
+
+/** What a run of the suite came to, as {@link Counts} states it. */
+export interface Found {
+  readonly run: number;
+  readonly skipped: Readonly<Record<string, number>>;
+  readonly asked: ReadonlyMap<string, number>;
+}
+
+/**
+ * Each way a run of the suite, `found`, differs from `counts`, what the adapter states it comes to
+ * at the pin: the cases run, the cases each capability declared took, and the times each entry
+ * point was asked, one that was asked and is not stated included.
+ */
+export function countsFaults(counts: Counts, found: Found): string[] {
+  const out: string[] = [];
+  if (found.run !== counts.run) {
+    out.push(`${String(found.run)} cases run, where the adapter states ${String(counts.run)}`);
+  }
+  const names = (of: Readonly<Record<string, number>>, more: Iterable<string>) =>
+    [...new Set([...Object.keys(of), ...more])].sort();
+  for (const name of names(counts.skipped, Object.keys(found.skipped))) {
+    const stated = counts.skipped[name] ?? 0;
+    const times = found.skipped[name] ?? 0;
+    if (times !== stated) {
+      out.push(`${name} took ${String(times)} cases, where the adapter states ${String(stated)}`);
+    }
+  }
+  for (const name of names(counts.asked, found.asked.keys())) {
+    const stated = counts.asked[name] ?? 0;
+    const times = found.asked.get(name) ?? 0;
+    if (times !== stated) {
+      out.push(`${name} asked ${String(times)} times, where the adapter states ${String(stated)}`);
+    }
+  }
+  return out;
+}
+
+/** The running state of a suite's tests, which the last of them reports and holds. */
+export interface Run {
+  files: number;
+  run: number;
+  failed: number;
+  differing: number;
+  readonly met: Set<string>;
+  readonly skipped: Map<string, number>;
+  readonly marked: Map<string, number>;
+  readonly asked: Map<string, number>;
+}
+
+/** A run of no case yet. */
+export function newRun(): Run {
+  return {
+    files: 0,
+    run: 0,
+    failed: 0,
+    differing: 0,
+    met: new Set(),
+    skipped: new Map(),
+    marked: new Map(),
+    asked: new Map(),
+  };
+}
+
+/**
+ * The cases of `file` that are judged, each case's capabilities counted into `run`, those a
+ * declaration marks taken out and counted by the declaration. A capability of an answer takes no
+ * case out ({@link ANSWERS}).
+ */
+export function judgedCases(hub: Hub, file: SuiteFile, run: Run): readonly HubCase[] {
+  const declared = hub.adapter.declared ?? {};
+  return file.cases.filter((c) => {
+    const format = hub.formats[c.format];
+    const all = format === undefined ? [] : capabilitiesOf(c, format, hub.adapter.own);
+    for (const mark of all) run.marked.set(mark, (run.marked.get(mark) ?? 0) + 1);
+    const marks = all.filter((mark) => mark in declared && !ANSWERS.includes(mark));
+    for (const mark of marks) run.skipped.set(mark, (run.skipped.get(mark) ?? 0) + 1);
+    return marks.length === 0;
+  });
+}
+
+/**
+ * Judges `cases`, those of one file judged, into `run`: what each failed case differed in, a
+ * case listed as a difference that holds, and the file's faults, each a line. Whatever the judge
+ * throws fails the case it judged.
+ */
+export function judgeFile(
+  hub: Hub,
+  file: SuiteFile,
+  cases: readonly HubCase[],
+  run: Run,
+): string[] {
+  const differences = hub.adapter.differences ?? {};
+  const said = file.faults.map((f) => `fault of the suite: ${f.fault}`);
+  for (const c of cases) {
+    run.run++;
+    const judged = outcomeOf(() => judgeCase(hub, c));
+    const found =
+      'value' in judged
+        ? judged.value
+        : [`the judge ended abnormally: ${describeThrown(judged.thrown)}`];
+    for (const [entry, times] of tally().asked) {
+      run.asked.set(entry, (run.asked.get(entry) ?? 0) + times);
+    }
+    if (c.id in differences) {
+      run.met.add(c.id);
+      if (found.length === 0) {
+        said.push(`${c.id}: holds, and is listed as a difference: ${differences[c.id] ?? ''}`);
+      } else {
+        run.differing++;
+      }
+    } else if (found.length > 0) {
+      run.failed++;
+      said.push(`${c.id}: ${found.join('; ')}`);
+    }
+  }
+  run.files++;
+  return said;
+}
+
+/** The suite's line: what a reader reports of a run, each skip named and counted. */
+export function reportLine(hub: Hub, run: Run, faults: number): string {
+  const declared = Object.keys(hub.adapter.declared ?? {});
+  const lacked = declared.filter((capability) => !ANSWERS.includes(capability));
+  const answers = declared.filter((capability) => ANSWERS.includes(capability));
+  const skipped = [...run.skipped.values()].reduce((sum, n) => sum + n, 0);
+  const skips =
+    lacked.length === 0
+      ? 'no capability declared'
+      : lacked.map((c) => `${c} ${String(run.skipped.get(c) ?? 0)}`).join(', ');
+  return (
+    `${hub.adapter.hub}'s suite at ${hub.directory}: ${String(run.files)} files, ` +
+    `${String(run.run)} cases run, ${String(run.run - run.failed - run.differing)} passed, ` +
+    `${String(run.failed)} failed, ${String(run.differing)} listed as differences, ` +
+    `${String(skipped)} skipped (${skips}), ${String(faults)} faults` +
+    (answers.length === 0 ? '' : `, declaring of an answer ${answers.join(', ')}`)
+  );
+}
+
+/**
+ * Every fault of the run's end, each a line: of the suite, of the README's capabilities against
+ * the marks counted, of a file left unjudged, of the totals against the adapter's figures, of a
+ * difference that names no case, and of a declaration that marks none.
+ */
+export function endFaults(hub: Hub, run: Run): string[] {
+  const declared = Object.keys(hub.adapter.declared ?? {});
+  const faults = [
+    ...hub.suite.faults,
+    ...hub.suite.files.flatMap((file) => file.faults),
+    ...capabilityFaults(hub.readme.capabilities, run.marked),
+  ];
+  const files = hub.suite.files.length;
+  return [
+    ...faults.map((f) => `fault of the suite: ${f.file}: ${f.fault}`),
+    ...(run.files === files ? [] : [`${String(run.files)} files judged of ${String(files)}`]),
+    ...countsFaults(hub.adapter.counts, {
+      run: run.run,
+      skipped: Object.fromEntries(run.skipped),
+      asked: run.asked,
+    }),
+    ...Object.keys(hub.adapter.differences ?? {})
+      .filter((id) => !run.met.has(id))
+      .map((id) => `the difference ${id} names no case of the suite`),
+    ...declared
+      .filter((capability) => !ANSWERS.includes(capability) && !run.skipped.has(capability))
+      .map((capability) => `the declared ${capability} marks no case of the suite`),
+  ];
+}
+
+/**
+ * The tests of a hub's suite: one for each file, every case of it judged, and a last one of the
+ * totals, which are the adapter's `counts`, so that a case lost on its way to the judge fails.
+ * Where the hub is not found the tests are skipped, saying where it was looked for, or fail where
+ * {@link REQUIRE} is set. With `totalsFail`, the last test is one that must fail: the reader's own
+ * test of a run whose figures are wrong.
+ */
+export function describeHubSuite(adapter: Adapter, totalsFail = false): void {
+  const where = hubCases(adapter.hub);
+  if ('missing' in where) {
+    if (setting(REQUIRE) !== undefined) {
+      describe(`${adapter.hub}'s stated cases`, () => {
+        it('are found', () => {
+          throw new Error(`${where.missing}, which ${REQUIRE} requires`);
+        });
+      });
+    } else {
+      describe.skip(`${adapter.hub}'s stated cases: ${where.missing}`, () => {
+        it('are skipped', () => undefined);
+      });
+    }
+    return;
+  }
+  const title = `${adapter.hub}'s stated cases${totalsFail ? ', held to wrong figures' : ''}`;
+  describe(title, () => {
+    const opened = openHub(adapter, where.directory);
+    if ('faults' in opened) {
+      it('have a README this reader reads', () => {
+        expect(opened.faults.map((f) => `${f.file}: ${f.fault}`)).toEqual([]);
+      });
+      return;
+    }
+    const hub = opened;
+    const run = newRun();
+    for (const file of hub.suite.files) {
+      const cases = judgedCases(hub, file, run);
+      it(`${file.name}: ${String(cases.length)} cases`, () => {
+        expect(judgeFile(hub, file, cases, run).join('\n')).toBe('');
+      });
+    }
+    const last = totalsFail ? it.fails : it;
+    last('hold no fault of the suite, and come to the figures stated', () => {
+      const faults = endFaults(hub, run);
+      const line = reportLine(hub, run, faults.length);
+      if (!totalsFail) console.log(line);
+      expect(faults, line).toEqual([]);
+    });
+  });
+}
+
+// ── plants, for the reader's own tests ──────────────────────────────────────────────────────
+
+/**
+ * The adapter with `format`'s formats, each made and the standard, passed through `wrap`: a test
+ * plants a wrong answer of the library there, and the reader is shown to fail it.
+ */
+export function plantedAdapter(
+  adapter: Adapter,
+  format: string,
+  wrap: (made: object, caller: boolean) => object,
+): Adapter {
+  const fa = adapter.formats[format];
+  if (fa === undefined) throw new Error(`the adapter has no format ${format}`);
+  const standard = fa.standard;
+  const planted: FormatAdapter = {
+    ...fa,
+    make: (options, caller) => wrap(fa.make(options, caller), caller),
+    ...(standard === undefined
+      ? {}
+      : { standard: { name: standard.name, format: wrap(standard.format, false) } }),
+  };
+  return { ...adapter, formats: { ...adapter.formats, [format]: planted } };
+}
+
+/** `made` with its member `name` replaced by `planted`, given the member it replaces. */
+export function withMember(
+  made: object,
+  name: string,
+  planted: (original: (...args: unknown[]) => unknown) => (...args: unknown[]) => unknown,
+): object {
+  const original: unknown = Reflect.get(made, name);
+  if (typeof original !== 'function') return made;
+  const call = (...args: unknown[]): unknown => Reflect.apply(original, made, args) as unknown;
+  const out: Record<string, unknown> = {};
+  for (const key of Reflect.ownKeys(made)) {
+    if (typeof key === 'string') out[key] = Reflect.get(made, key);
+  }
+  out[name] = planted(call);
+  return Object.freeze(out);
+}
+
+/**
+ * A planting of a member that answers each call with what the call before it answered, or threw,
+ * of whichever format made it: a wrong answer of whatever kind the member gives, once the call
+ * before was of another text or value. Each planting holds its own last call.
+ */
+export function staleMember(): (
+  original: (...args: unknown[]) => unknown,
+) => (...args: unknown[]) => unknown {
+  let last: Outcome<unknown> | undefined;
+  return (original) =>
+    (...args) => {
+      const now = outcomeOf(() => original(...args));
+      const answer = last ?? now;
+      last = now;
+      if ('thrown' in answer) throw answer.thrown;
+      return answer.value;
+    };
+}
+
+/**
+ * The first cases of `format`, at most `enough`, that the hub's judge fails where `adapter`
+ * answers, each with what differed, of those `only` admits.
+ */
+export function failingCases(
+  hub: Hub,
+  adapter: Adapter,
+  format: string,
+  enough = 1,
+  only?: (c: HubCase) => boolean,
+): readonly Failure[] {
+  const planted: Hub = { ...hub, adapter };
+  const out: Failure[] = [];
+  for (const file of hub.suite.files) {
+    for (const c of file.cases) {
+      if (c.format !== format || (only !== undefined && !only(c))) continue;
+      const judged = outcomeOf(() => judgeCase(planted, c));
+      const differences = 'value' in judged ? judged.value : [describeThrown(judged.thrown)];
+      if (differences.length > 0) out.push({ id: c.id, differences });
+      if (out.length >= enough) return out;
+    }
+  }
+  return out;
+}
+
+/** The function members of a format, by name, which the reflection test holds the entries to. */
+export function functionMembers(format: object): readonly string[] {
+  return Reflect.ownKeys(format)
+    .filter((key): key is string => typeof key === 'string')
+    .filter((key) => typeof Reflect.get(format, key) === 'function')
+    .sort();
+}
+
+/** The names of the members a format's entries ask, the unasked included. */
+export function entryNames(fa: FormatAdapter): readonly string[] {
+  const text = fa.writeText;
+  const names = [
+    ...fa.reads.map((e) => e.name),
+    ...(fa.writes ?? []).flatMap((e) => [e.name, ...(e.check === undefined ? [] : [e.check])]),
+    ...(text === undefined ? [] : [text.name, ...(text.check === undefined ? [] : [text.check])]),
+    ...(fa.judgement === undefined ? [] : [fa.judgement.name]),
+    ...Object.keys(fa.unasked ?? {}),
+  ];
+  return [...new Set(names)].sort();
+}
+
+/**
+ * The four plants of a ranged read: from the larger text's start, or to its end, of each host
+ * type.
+ */
+const RANGE_PLANTS = [
+  ['start', 'string'],
+  ['end', 'string'],
+  ['start', 'object'],
+  ['end', 'object'],
+] as const;
+
+/**
+ * The reader's own tests over a hub's suite, through `adapter`: the entries are each format's
+ * public surface both ways, by reflection; each entry point answering wrongly alone fails a case;
+ * each ranged read planted reading from the larger text's start, and to its end, fails a case, of
+ * a string and of octets; and the format of the reader's caller refusals, made with the library's
+ * refusals instead, fails a case.
+ */
+export function describeReaderProofs(adapter: Adapter): void {
+  const where = hubCases(adapter.hub);
+  if ('missing' in where) return;
+  const opened = openHub(adapter, where.directory);
+  if ('faults' in opened) return;
+  const hub = opened;
+  describe(`the reader of ${adapter.hub}, given a wrong answer of the library`, () => {
+    for (const [name, fa] of Object.entries(adapter.formats)) {
+      it(`asks each member of ${name}'s formats, and no member they lack`, () => {
+        expect(functionMembers(fa.make(undefined, false))).toEqual(entryNames(fa));
+        expect(functionMembers(fa.make(undefined, true))).toEqual(entryNames(fa));
+        if (fa.standard !== undefined) {
+          expect(functionMembers(fa.standard.format)).toEqual(entryNames(fa));
+        }
+      });
+
+      it(`fails a case of ${name} where any one entry point answers wrongly`, () => {
+        const unseen: string[] = [];
+        for (const member of entryNames(fa).filter((m) => fa.unasked?.[m] === undefined)) {
+          const stale = staleMember();
+          const planted = plantedAdapter(adapter, name, (made) => withMember(made, member, stale));
+          if (failingCases(hub, planted, name).length === 0) unseen.push(member);
+        }
+        expect(unseen).toEqual([]);
+      });
+
+      it(`fails a case of ${name} where a ranged read reads from its text's start or to its end`, () => {
+        const unseen: string[] = [];
+        for (const entry of fa.reads.filter((e) => e.ranged !== false)) {
+          const at = 1 + (entry.extra?.length ?? 0);
+          for (const [side, host] of RANGE_PLANTS) {
+            if (host === 'object' && fa.readsOctets === false) continue;
+            const planted = plantedAdapter(adapter, name, (made) =>
+              withMember(made, entry.name, (original) => (...args) => {
+                const text = args[0];
+                if (args[at] === undefined || typeof text !== host) return original(...args);
+                const moved = [...args];
+                if (side === 'start') moved[at] = 0;
+                else moved[at + 1] = (text as Text).length;
+                return original(...moved);
+              }),
+            );
+            if (failingCases(hub, planted, name).length === 0) {
+              unseen.push(
+                `${entry.name} to its ${side}, of ${host === 'string' ? 'a string' : 'octets'}`,
+              );
+            }
+          }
+        }
+        expect(unseen).toEqual([]);
+      });
+
+      // A format whose cases refuse no text takes no caller refusal the suite can prove.
+      const refused = hub.suite.files
+        .flatMap((file) => file.cases)
+        .find((o) => o.format === name && o.refused?.reason !== undefined && o.input !== undefined);
+      if (refused !== undefined) {
+        it(`fails a case of ${name} where the reader's caller refusal is not the one that refuses`, () => {
+          const planted: Hub = { ...hub, plant: { callerAsLibrary: true } };
+          expect(judgeCase(hub, refused)).toEqual([]);
+          expect(judgeCase(planted, refused)).not.toEqual([]);
+        });
+      }
+    }
+  });
 }

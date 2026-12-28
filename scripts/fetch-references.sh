@@ -49,7 +49,8 @@ fetch_pinned() {
     git -C "$path" checkout --quiet --detach FETCH_HEAD
     echo "    $dir -> $(git -C "$path" rev-parse --short HEAD)"
   fi
-  # The commit checked out, beside the cases, which test/hub/ holds to the pin its adapter states.
+  # The commit checked out, at the root of the checkout, which test/hub/ holds to the pin its
+  # adapter states.
   git -C "$path" rev-parse HEAD >"$path/PIN"
 }
 

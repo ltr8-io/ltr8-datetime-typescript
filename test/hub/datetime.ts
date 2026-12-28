@@ -159,9 +159,27 @@ function read(
   return new CallerRefusal({ kind, name, ...more, caller: 'read', handed });
 }
 
-/** A refusal of the reader's caller refusal of a write. */
-function write(kind: RefusalKind, name: string, more: Partial<PortRefusal> = {}): CallerRefusal {
-  return new CallerRefusal({ kind, name, ...more, caller: 'write' });
+/**
+ * A refusal of the reader's caller refusal of a write, holding what the library handed it: the
+ * format, and of a write of a text refused as syntax, which only a write of a text reaches, the
+ * text it was given, all of which it reads. A constraint, a limit, and a count past `max_digits`
+ * are handed the text the write would write, which the reader compares with none of a write of a
+ * value, so it is not kept.
+ */
+function write(
+  handed: { text?: string; format: unknown },
+  kind: RefusalKind,
+  name: string,
+  more: Partial<PortRefusal> = {},
+): CallerRefusal {
+  const { text, format } = handed;
+  return new CallerRefusal({
+    kind,
+    name,
+    ...more,
+    caller: 'write',
+    handed: text === undefined ? { format } : { text, from: 0, to: text.length, format },
+  });
 }
 
 /** The reader's read refusals of each format: each answers what it is handed. */
@@ -243,47 +261,55 @@ const WRITE: {
   readonly epochSeconds: EpochSecondsWriteRefusal;
 } = {
   date: {
-    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
-    bound: (_text, _format, constraint) => write('constraint', constraint),
-    unwritable: (_format, reason) => write('unwritable', reason),
+    syntax: (text, format, reason, index) => write({ text, format }, 'syntax', reason, { index }),
+    bound: (_text, format, constraint) => write({ format }, 'constraint', constraint),
+    unwritable: (format, reason) => write({ format }, 'unwritable', reason),
   },
   time: {
-    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
-    bound: (_text, _format, constraint) => write('constraint', constraint),
-    fractionDigits: (_text, _format, bound) => write('constraint', 'FRACTION_DIGITS', { bound }),
-    limit: (_text, _format, limit, bound, index) => write('limit', limit, { bound, index }),
+    syntax: (text, format, reason, index) => write({ text, format }, 'syntax', reason, { index }),
+    bound: (_text, format, constraint) => write({ format }, 'constraint', constraint),
+    fractionDigits: (_text, format, bound) =>
+      write({ format }, 'constraint', 'FRACTION_DIGITS', { bound }),
+    limit: (_text, format, limit, bound, index) =>
+      write({ format }, 'limit', limit, { bound, index }),
   },
   dateTime: {
-    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
-    bound: (_text, _format, constraint) => write('constraint', constraint),
-    fractionDigits: (_text, _format, bound) => write('constraint', 'FRACTION_DIGITS', { bound }),
-    limit: (_text, _format, limit, bound, index) => write('limit', limit, { bound, index }),
-    unwritable: (_format, reason) => write('unwritable', reason),
+    syntax: (text, format, reason, index) => write({ text, format }, 'syntax', reason, { index }),
+    bound: (_text, format, constraint) => write({ format }, 'constraint', constraint),
+    fractionDigits: (_text, format, bound) =>
+      write({ format }, 'constraint', 'FRACTION_DIGITS', { bound }),
+    limit: (_text, format, limit, bound, index) =>
+      write({ format }, 'limit', limit, { bound, index }),
+    unwritable: (format, reason) => write({ format }, 'unwritable', reason),
   },
   duration: {
-    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
-    length: (_format, constraint, count, bound) =>
-      write('constraint', constraint, { count, bound }),
-    bound: (_text, _format, constraint) => write('constraint', constraint),
-    fractionDigits: (_text, _format, bound) => write('constraint', 'FRACTION_DIGITS', { bound }),
-    limit: (_text, _format, limit, bound, index) => write('limit', limit, { bound, index }),
-    unwritable: (_format, reason) => write('unwritable', reason),
+    syntax: (text, format, reason, index) => write({ text, format }, 'syntax', reason, { index }),
+    length: (format, constraint, count, bound) =>
+      write({ format }, 'constraint', constraint, { count, bound }),
+    bound: (_text, format, constraint) => write({ format }, 'constraint', constraint),
+    fractionDigits: (_text, format, bound) =>
+      write({ format }, 'constraint', 'FRACTION_DIGITS', { bound }),
+    limit: (_text, format, limit, bound, index) =>
+      write({ format }, 'limit', limit, { bound, index }),
+    unwritable: (format, reason) => write({ format }, 'unwritable', reason),
   },
   period: {
-    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
-    length: (_format, constraint, count, bound) =>
-      write('constraint', constraint, { count, bound }),
-    bound: (_text, _format, constraint) => write('constraint', constraint),
-    limit: (_text, _format, limit, bound, index) => write('limit', limit, { bound, index }),
-    unwritable: (_format, reason) => write('unwritable', reason),
+    syntax: (text, format, reason, index) => write({ text, format }, 'syntax', reason, { index }),
+    length: (format, constraint, count, bound) =>
+      write({ format }, 'constraint', constraint, { count, bound }),
+    bound: (_text, format, constraint) => write({ format }, 'constraint', constraint),
+    limit: (_text, format, limit, bound, index) =>
+      write({ format }, 'limit', limit, { bound, index }),
+    unwritable: (format, reason) => write({ format }, 'unwritable', reason),
   },
   epochSeconds: {
-    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
-    maxDigits: (_text, _format, _bound, index) => write('syntax', 'DIGIT', { index }),
-    length: (_format, constraint, count, bound) =>
-      write('constraint', constraint, { count, bound }),
-    bound: (_text, _format, constraint, bound) => write('constraint', constraint, { bound }),
-    unwritable: (_format, reason) => write('unwritable', reason),
+    syntax: (text, format, reason, index) => write({ text, format }, 'syntax', reason, { index }),
+    maxDigits: (_text, format, _bound, index) => write({ format }, 'syntax', 'DIGIT', { index }),
+    length: (format, constraint, count, bound) =>
+      write({ format }, 'constraint', constraint, { count, bound }),
+    bound: (_text, format, constraint, bound) =>
+      write({ format }, 'constraint', constraint, { bound }),
+    unwritable: (format, reason) => write({ format }, 'unwritable', reason),
   },
 };
 
@@ -1161,7 +1187,7 @@ export function datetimeAdapter(
       limit: 'name',
       index: 'figure',
       count: 'figure',
-      bound: 'bound',
+      bound: 'figure',
       detail: 'words',
     },
     limitBounds: (_format, limit, negative) =>

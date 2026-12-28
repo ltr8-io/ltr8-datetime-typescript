@@ -88,8 +88,9 @@ asked or set aside with why, so an export no test holds fails the run. It finds 
 `.references/hubs/`, or beside this repository. **A hub that is not found reads green**: its cases
 skip unless `LTR8_REQUIRE_HUB_VECTORS` is set, as CI and the release set it. The commit is pinned
 in `scripts/fetch-references.sh`, and moving it is a change like any other. The script writes the
-commit it checked out to `PIN` beside the cases; the adapter states the same commit as `pin`, and
-the reader faults a checkout at another, and one with no `PIN` where the hub is required.
+commit it checked out to `PIN` at the root of the checkout, `.references/hubs/ltr8-datetime/PIN`;
+the adapter states the same commit as `pin`, and the reader faults a checkout at another, and one
+with no `PIN` where the hub is required.
 
 Packing builds first (`prepack`), so an archive made by `npm pack` or any publish holds the source
 at hand, never a `dist/` left from an earlier build.
@@ -280,10 +281,11 @@ Each is easy to break silently; the test that holds it is named.
   length's bound, or a limit, its figure and the index (`no-input.test.ts`,
   `refusal-message.test.ts`, `octets.test.ts`, `limit.test.ts`).
 - **Every case of the hub's suite runs, and passes but for those listed as differences**, each
-  with why (`test/hub/datetime.test.ts`, and `test/hub/epochSeconds.ts` for a count of seconds).
-  No capability is declared lacking, and no case is listed. A write is held to the case's whole
-  answer, its text or its refusal's kind, reason or constraint, count and bound, and each
-  comparison has a planted wrong answer it fails (`test/hub/runner.test.ts`). The test asserts how
-  many run and how many are skipped. A
-  failing case is a defect of the library or of the case, and either is an issue at the hub:
-  neither the reader nor the case is bent to pass.
+  with why (`test/hub/datetime.test.ts`, through the adapter `test/hub/datetime.ts`, whose formats
+  hold the count of seconds). No capability is declared lacking, and no case is listed. A write is
+  held to the case's whole answer, its text or its refusal's kind, reason or constraint, count and
+  bound, and each comparison has a planted wrong answer it fails: of this library's answers in
+  `test/hub/datetime.test.ts`, and of the rest of the contract, by a made-up library, in
+  `test/hub/engine.test.ts`. The test asserts how many run and how many are skipped. A failing
+  case is a defect of the library or of the case, and either is an issue at the hub: neither the
+  reader nor the case is bent to pass.

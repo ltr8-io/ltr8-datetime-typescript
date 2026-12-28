@@ -5052,6 +5052,13 @@ describe("each figure a refusal's message may write, which a string of the value
     expect(asideOf(digits)).toEqual([
       `${head} 3 ${tail} "digits" (8 cases), "kind" (1 case), "name" (1 case)`,
     ]);
+    // A claim of every string of each value and the key kind sets aside the key digits alone.
+    const strings = (value: Json): readonly string[] =>
+      typeof value === 'object' && !Array.isArray(value) ? Object.values(value).map(String) : [];
+    expect(asideOf({ valueTexts: (_c, value) => [...strings(value), 'kind'] })).toEqual([
+      `${head} 1 string of its cases' values, keys among them, as no text a caller gave: ` +
+        '"digits" (8 cases)',
+    ]);
     // A claim that no string is a caller's shows every string of the values written: of a
     // case's value, and of the fields a read again gave.
     expect(asideOf({ valueTexts: () => [] })).toEqual([
@@ -5154,5 +5161,56 @@ describe("a write again's refusal, held to the value the read again gave", () =>
     expect(told(writing, { valueTexts: () => [] })).not.toContain(fault);
     // The key digits is a fixed name of the value, which valueTexts does not name.
     expect(told(() => 'cannot write so many digits', digits)).toBe('');
+  });
+});
+
+describe('the notes of a format that states valueTexts', () => {
+  it('are those of the format without it, but for its one line', () => {
+    // Two plants of wide that the judging of every case for its valueTexts finds, and the notes'
+    // own judging of one case does not: a method of a write's refusal that takes arguments, and
+    // a caller refusal of the empty text, wides.9, that keeps nothing it was handed.
+    const method = Object.create(ToyError.prototype, {
+      explain: { value: (_why: unknown) => '' },
+    }) as object;
+    const planted = plantedAdapter(ADAPTER, 'wide', (made) =>
+      withMember(made, 'write', (original) => (held: unknown) => {
+        try {
+          return original(held);
+        } catch (thrown) {
+          if (thrown instanceof ToyError && thrown.caller === undefined) {
+            Object.setPrototypeOf(thrown, method);
+          }
+          throw thrown;
+        }
+      }),
+    );
+    const wide = planted.formats.wide;
+    if (wide === undefined) throw new Error('no wide');
+    const notes = (more: Partial<FormatAdapter>) =>
+      adapterNotes({
+        ...HUB,
+        adapter: {
+          ...planted,
+          formats: {
+            ...planted.formats,
+            wide: {
+              ...wide,
+              // A caller refusal keeps what it is handed, but of the empty text.
+              refusal: (thrown: unknown) => {
+                const port = wide.refusal(thrown);
+                if (port?.caller === undefined) return port;
+                if (port.name !== 'EMPTY') return { ...port, handed: port.handed ?? {} };
+                const { handed: _handed, ...kept } = port;
+                return kept;
+              },
+              ...more,
+            },
+          },
+        },
+      });
+    const without = notes({});
+    const stating = notes({ valueTexts: () => [] });
+    expect(stating.filter((n) => !n.startsWith('wide: valueTexts sets aside'))).toEqual(without);
+    expect(stating).toHaveLength(without.length + 1);
   });
 });

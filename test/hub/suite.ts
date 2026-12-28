@@ -5807,7 +5807,8 @@ export function adapterNotes(hub: Hub): readonly string[] {
         });
         const rest = named.length - shown.length;
         out.push(
-          `${of}: valueTexts sets aside ${String(named.length)} strings of its cases' values, ` +
+          `${of}: valueTexts sets aside ${String(named.length)} ` +
+            `${named.length === 1 ? 'string' : 'strings'} of its cases' values, ` +
             `keys among them, as no text a caller gave: ${shown.length === 0 ? 'none' : shown.join(', ')}` +
             (rest > 0
               ? `, and ${String(rest)} more, past the first ${String(VALUE_TEXTS_SHOWN)}`

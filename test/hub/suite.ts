@@ -3198,7 +3198,8 @@ export function describeHubSuite(adapter: Adapter, totalsFail = false): void {
     last('hold no fault of the suite, and come to the figures stated', () => {
       const faults = endFaults(hub, run);
       const line = reportLine(hub, run, faults.length);
-      if (!totalsFail) console.log(line);
+      // Written to the process's output, which the test runner shows of a test that passes.
+      if (!totalsFail) process.stdout.write(`${line}\n`);
       expect(faults, line).toEqual([]);
     });
   });

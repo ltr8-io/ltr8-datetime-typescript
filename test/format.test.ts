@@ -266,6 +266,15 @@ describe("a caller's read refusal", () => {
   });
 });
 
+describe("a caller's read refusal, of a range written -0", () => {
+  it('is handed from as 0, and never -0', () => {
+    const { refusal, calls } = recorder<DateReadRefusal>(['syntax', 'bound']);
+    const format = dateFormat({ readRefusal: refusal });
+    const call = onlyCall(calls, () => format.read('2026-13-01', -0));
+    expect(Object.is(call.args[1], 0)).toBe(true);
+  });
+});
+
 describe("a caller's write refusal", () => {
   it('is handed the text a write would have answered, and never the value', () => {
     const { refusal, calls } = recorder<DateWriteRefusal>(['syntax', 'bound', 'unwritable']);
@@ -974,6 +983,35 @@ describe('a range bound', () => {
       expect(() => STANDARD_DURATION_FORMAT.tryReadString('PT1S', from, to)).toThrow(RangeError);
     }
     expect(STANDARD_PERIOD_FORMAT.read('P1M', undefined, undefined)).toEqual(period(1));
+  });
+
+  it('that splits a surrogate pair reads the unit it leaves as it stands', () => {
+    const refusalOf = (read: () => unknown): unknown => {
+      try {
+        read();
+      } catch (thrown) {
+        const { reason, index } = thrown as DateTimeSyntaxError;
+        return { name: (thrown as Error).name, reason, index };
+      }
+      return 'accepted';
+    };
+    // `from` inside the pair: the range begins with the low surrogate, refused where it stands.
+    const before = '\u{1F600}2026-01-01';
+    expect(refusalOf(() => STANDARD_DATE_FORMAT.read(before, 1))).toEqual({
+      name: 'DateTimeSyntaxError',
+      reason: 'DIGIT',
+      index: 1,
+    });
+    expect(STANDARD_DATE_FORMAT.tryRead(before, 1)).toBeUndefined();
+    expect(STANDARD_DATE_FORMAT.isValid(before, 1)).toBe(false);
+    // `to` inside the pair: the range ends with the high surrogate, refused where it stands.
+    const after = '2026-01-01\u{1F600}';
+    expect(refusalOf(() => STANDARD_DATE_FORMAT.read(after, 0, 11))).toEqual({
+      name: 'DateTimeSyntaxError',
+      reason: 'TRAILING',
+      index: 10,
+    });
+    expect(STANDARD_DATE_FORMAT.isValid(after, 0, 11)).toBe(false);
   });
 });
 

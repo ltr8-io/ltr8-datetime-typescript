@@ -130,8 +130,9 @@ nothing of what the format calls.
 
 Each read reads `from` to `to` of the text it is given, the whole where they are not given. An
 index is into the text given, from its start and not from `from`: UTF-16 units of a string and
-octets of a `Uint8Array`. A range that is not one of the text is a `RangeError`, and so is a `null`
-bound: only `undefined` leaves `from` or `to` unset.
+octets of a `Uint8Array`. An index is never inside a surrogate pair, unless the range a caller
+gives splits one: the unit it leaves is read as it stands. A range that is not one of the text is a
+`RangeError`, and so is a `null` bound: only `undefined` leaves `from` or `to` unset.
 
 Octets are read through the host's own accessors and by index. A `Uint8Array` is known by the
 host's own mark of one, the name the getter of `%TypedArray%.prototype[Symbol.toStringTag]` answers

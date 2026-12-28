@@ -55,9 +55,9 @@ export interface OffsetTime {
 }
 
 /**
- * What an offset of zero means, read and written: a parser of a time or a date-time takes it, and
- * so does the writer of each. The value does not keep it, so a caller that reads under one and
- * writes under the other changes what the text says.
+ * What an offset of zero means, read and written: a format of a time or a date-time takes it as
+ * its `zReading`. The value does not keep it, so a caller that reads under one and writes under
+ * the other changes what the text says.
  *
  * - `rfc9557`, the default: RFC 9557 section 2.2's revision of RFC 3339 section 4.3. `Z`, `z` and
  *   `-00:00` are the unknown local offset, and `+00:00` is a known 0. The unknown offset is written
@@ -70,11 +70,18 @@ export interface OffsetTime {
  */
 export type ZReading = 'rfc9557' | 'rfc3339';
 
-/** The options of the writer of a time and of a date-time. */
-export interface OffsetTextOptions {
-  /** What an offset of zero is written as: `rfc9557` where it is absent. */
-  readonly zReading?: ZReading;
-}
+/**
+ * What an instant written as a date-time says of its offset of zero, which an instant cannot say:
+ * a format of a date-time takes it as its `zeroOffset`, and writes it as its `zReading` spells it.
+ *
+ * - `unknown`, the default: the time is known in UTC and the local offset is not, as the hub has a
+ *   bare instant. Written `Z` under `rfc9557` and `-00:00` under `rfc3339`.
+ * - `known`: the offset is known to be zero. Written `+00:00` under `rfc9557` and `Z` under
+ *   `rfc3339`.
+ *
+ * A date-time or a time says which it is by its own `unknownOffset`, and is written by it.
+ */
+export type ZeroOffset = 'unknown' | 'known';
 
 /**
  * The reading `zReading` names, `rfc9557` where it is absent.
@@ -97,7 +104,7 @@ export function zReadingOf(zReading: unknown): ZReading {
 
 /**
  * The reading a bound is written under in a message: the one `zReading` names, and `rfc9557` where
- * it names none, so that a message is written even of options that make no parser.
+ * it names none, so that a message is written even of options that make no format.
  */
 export function zReadingShown(zReading: unknown): ZReading {
   return typeof zReading === 'string' && isZReading(zReading) ? zReading : 'rfc9557';
@@ -111,6 +118,35 @@ export function isZReading(zReading: string): zReading is ZReading {
 /** Why a string names no reading of `Z`. */
 export function zReadingFault(): string {
   return 'zReading is neither rfc9557 nor rfc3339';
+}
+
+/**
+ * The meaning `zeroOffset` names, `unknown` where it is absent.
+ *
+ * @throws TypeError if it is neither absent nor a string
+ * @throws RangeError if it is a string that names no meaning
+ */
+export function zeroOffsetOf(zeroOffset: unknown): ZeroOffset {
+  if (zeroOffset === undefined) {
+    return 'unknown';
+  }
+  if (typeof zeroOffset !== 'string') {
+    throw new TypeError('zeroOffset must be a string');
+  }
+  if (!isZeroOffset(zeroOffset)) {
+    throw new RangeError(zeroOffsetFault());
+  }
+  return zeroOffset;
+}
+
+/** Whether `zeroOffset` names a meaning of an offset of zero. */
+export function isZeroOffset(zeroOffset: string): zeroOffset is ZeroOffset {
+  return zeroOffset === 'unknown' || zeroOffset === 'known';
+}
+
+/** Why a string names no meaning of an offset of zero. */
+export function zeroOffsetFault(): string {
+  return 'zeroOffset is neither unknown nor known';
 }
 
 /**
@@ -199,7 +235,133 @@ function numberField(value: unknown, name: string, field: string): number {
   return held;
 }
 
-/** What is wrong with `held` as an integer from `least` to `most`, or undefined where nothing is. */
+/**
+ * The fields of a value a check or a write is given, read once each, or the message of the
+ * `TypeError` a write throws where it is no object: a check and a write judge and spell what this
+ * answers and never read the caller's value again, so that a getter that answers otherwise on a
+ * second read changes nothing. A throw from the caller's own getter passes through.
+ */
+function fieldsRead(value: unknown, name: string): Readonly<Record<string, unknown>> | string {
+  return typeof value === 'object' && value !== null
+    ? (value as Readonly<Record<string, unknown>>)
+    : `${name} must be an object`;
+}
+
+/**
+ * A date's fields read once each, by the order of its type, or the message of the `TypeError` a
+ * write throws of a value that is no date by its types: the first field that is not a number. The
+ * fields are not judged: {@link dateFault} and its like judge the snapshot.
+ */
+export function dateOf(value: unknown, name: string): PlainDate | string {
+  const fields = fieldsRead(value, name);
+  if (typeof fields === 'string') {
+    return fields;
+  }
+  const year = fields.year;
+  const month = fields.month;
+  const day = fields.day;
+  if (typeof year !== 'number') {
+    return `${name}.year must be a number`;
+  }
+  if (typeof month !== 'number') {
+    return `${name}.month must be a number`;
+  }
+  if (typeof day !== 'number') {
+    return `${name}.day must be a number`;
+  }
+  return { year, month, day };
+}
+
+/** The time fields of `fields`, read once each, as {@link dateOf} reads a date's. */
+function timeFieldsOf(
+  fields: Readonly<Record<string, unknown>>,
+  name: string,
+): OffsetTime | string {
+  const hour = fields.hour;
+  const minute = fields.minute;
+  const second = fields.second;
+  const millisecond = fields.millisecond;
+  const microsecond = fields.microsecond;
+  const nanosecond = fields.nanosecond;
+  const offsetMinutes = fields.offsetMinutes;
+  const unknownOffset = fields.unknownOffset;
+  const numbers = { hour, minute, second, millisecond, microsecond, nanosecond, offsetMinutes };
+  for (const [field, held] of Object.entries(numbers)) {
+    if (typeof held !== 'number') {
+      return `${name}.${field} must be a number`;
+    }
+  }
+  if (unknownOffset !== undefined && typeof unknownOffset !== 'boolean') {
+    return `${name}.unknownOffset must be a boolean`;
+  }
+  return {
+    ...(numbers as Omit<OffsetTime, 'unknownOffset'>),
+    ...(unknownOffset === undefined ? {} : { unknownOffset }),
+  };
+}
+
+/** A time's fields read once each, as {@link dateOf} reads a date's. */
+export function timeOf(value: unknown, name: string): OffsetTime | string {
+  const fields = fieldsRead(value, name);
+  return typeof fields === 'string' ? fields : timeFieldsOf(fields, name);
+}
+
+/**
+ * A date-time's fields read once each, the date's then the time's, as {@link dateOf} reads them.
+ */
+export function dateTimeOf(value: unknown, name: string): OffsetDateTime | string {
+  const date = dateOf(value, name);
+  if (typeof date === 'string') {
+    return date;
+  }
+  const time = timeFieldsOf(value as Readonly<Record<string, unknown>>, name);
+  return typeof time === 'string' ? time : { ...date, ...time };
+}
+
+/**
+ * The one field of a value of one field, read once, or the message of the `TypeError` a write
+ * throws where the value is no object or the field is not of `type`: a duration's `nanoseconds`, a
+ * period's `months`, an instant's `epochNanoseconds`.
+ */
+export function fieldOf(
+  value: unknown,
+  name: string,
+  field: string,
+  type: 'number',
+): number | string;
+export function fieldOf(
+  value: unknown,
+  name: string,
+  field: string,
+  type: 'bigint',
+): bigint | string;
+export function fieldOf(
+  value: unknown,
+  name: string,
+  field: string,
+  type: 'number' | 'bigint',
+): number | bigint | string {
+  const fields = fieldsRead(value, name);
+  if (typeof fields === 'string') {
+    return fields;
+  }
+  const held = fields[field];
+  return typeof held === type ? (held as number | bigint) : `${name}.${field} must be a ${type}`;
+}
+
+/** Whether each of `parts` is a number, as a check asks of the parts it is given. */
+export function areNumbers(...parts: readonly unknown[]): boolean {
+  return parts.every((part) => typeof part === 'number');
+}
+
+/** Whether `flag` is absent or a boolean, as an `unknownOffset` is. */
+export function isFlag(flag: unknown): boolean {
+  return flag === undefined || typeof flag === 'boolean';
+}
+
+/**
+ * What is wrong with `held` as an integer from `least` to `most`, or undefined where nothing is.
+ */
 function outside(
   held: number,
   name: string,
@@ -257,13 +419,20 @@ export function timeFault(value: OffsetTime, name: string): string | undefined {
   );
 }
 
-/**
- * Whether the year alone keeps a date from being one: an integer outside 0 to 9999, which a
- * host's count of years holds and the form's four digits do not write.
- */
-export function yearUnwritten(value: PlainDate): boolean {
-  return Number.isInteger(value.year) && (value.year < 0 || value.year > LARGEST_YEAR);
-}
+/** The fields of a date, in the order a bound's are read. */
+export const DATE_FIELDS: readonly string[] = Object.freeze(['year', 'month', 'day']);
+
+/** The fields of a time, in the order a bound's are read. */
+export const TIME_FIELDS: readonly string[] = Object.freeze([
+  'hour',
+  'minute',
+  'second',
+  'millisecond',
+  'microsecond',
+  'nanosecond',
+  'offsetMinutes',
+  'unknownOffset',
+]);
 
 /** A copy of a time holding the fields of the type and no other. */
 export function timeCopy(time: OffsetTime): OffsetTime {
@@ -358,7 +527,7 @@ export function timeOrder(a: OffsetTime, b: OffsetTime): number {
  * cycle of the proleptic Gregorian calendar, a year taken to start in March so that the leap day
  * is its last.
  */
-function epochDay(date: PlainDate): number {
+export function epochDay(date: PlainDate): number {
   const year = date.month <= 2 ? date.year - 1 : date.year;
   const era = Math.floor(year / 400);
   const yearOfEra = year - era * 400;
@@ -439,6 +608,11 @@ export function compareDateTimes(a: OffsetDateTime, b: OffsetDateTime): number {
  */
 export function dateTimeInstant(dateTime: OffsetDateTime): EpochInstant {
   required(dateTime, 'dateTime', dateTimeFault);
+  return instantOf(dateTime);
+}
+
+/** The instant of a date-time that is one. */
+export function instantOf(dateTime: OffsetDateTime): EpochInstant {
   const second = epochSecond(dateTime);
   return Object.freeze({
     // The fraction is never negative, so the millisecond it falls in is the one towards the past.

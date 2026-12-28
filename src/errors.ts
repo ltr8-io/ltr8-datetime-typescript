@@ -112,7 +112,7 @@ export type DateTimeLimit = 'FRACTION_LENGTH';
 export type SpanLimit = 'FRACTION_LENGTH' | 'MAGNITUDE' | 'MONTHS_RANGE';
 
 /**
- * The option of a date parser that refused a date, in the order a parser judges them: `MIN`, the
+ * The option of a date format that refused a date, in the order a format judges them: `MIN`, the
  * date is before `min`; `EXCLUSIVE_MIN`, it is not after `exclusiveMin`; `MAX`, it is after
  * `max`; `EXCLUSIVE_MAX`, it is not before `exclusiveMax`.
  *
@@ -122,7 +122,7 @@ export type SpanLimit = 'FRACTION_LENGTH' | 'MAGNITUDE' | 'MONTHS_RANGE';
 export type DateConstraint = 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX';
 
 /**
- * The option of a time parser that refused a time, in the order a parser judges them:
+ * The option of a time format that refused a time, in the order a format judges them:
  * `FRACTION_DIGITS`, the time is not a whole number of 10^-N seconds, N being `fractionDigits`;
  * then the four bounds as {@link DateConstraint} names them, which compare the time of day in
  * UTC.
@@ -130,17 +130,18 @@ export type DateConstraint = 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX';
 export type TimeConstraint = 'FRACTION_DIGITS' | 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX';
 
 /**
- * The option of a date-time parser that refused a date-time, in the order a parser judges them:
+ * The option of a date-time format that refused a date-time, in the order a format judges them:
  * `FRACTION_DIGITS`, then the four bounds, which compare the instant.
  */
 export type DateTimeConstraint =
   'FRACTION_DIGITS' | 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX';
 
 /**
- * The option of a duration parser that refused a text or a duration, in the order a parser judges
+ * The option of a duration format that refused a text or a duration, in the order a format judges
  * them: `MIN_LENGTH`, the text is shorter than `minLength`, and `MAX_LENGTH`, it is longer than
- * `maxLength`, each whatever the text; then `FRACTION_DIGITS`, then the four bounds, which compare signed values, then `MULTIPLE_OF`, the
- * duration's magnitude is not a whole multiple of `multipleOf`.
+ * `maxLength`, each whatever the text; then `FRACTION_DIGITS`, then the four bounds, which compare
+ * signed values, then `MULTIPLE_OF`, the duration's magnitude is not a whole multiple of
+ * `multipleOf`.
  */
 export type DurationConstraint =
   | LengthConstraint
@@ -152,18 +153,20 @@ export type DurationConstraint =
   | 'MULTIPLE_OF';
 
 /**
- * The option of a period parser that refused a text or a period, in the order a parser judges
- * them: `MIN_LENGTH` and `MAX_LENGTH`, as {@link DurationConstraint} has them, then the four bounds, which compare numbers of months, then `MULTIPLE_OF`, the period's months, sign
- * ignored, are not a whole multiple of `multipleOf`'s.
+ * The option of a period format that refused a text or a period, in the order a format judges
+ * them: `MIN_LENGTH` and `MAX_LENGTH`, as {@link DurationConstraint} has them, then the four
+ * bounds, which compare numbers of months, then `MULTIPLE_OF`, the period's months, sign ignored,
+ * are not a whole multiple of `multipleOf`'s.
  */
 export type PeriodConstraint =
   LengthConstraint | 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX' | 'MULTIPLE_OF';
 
 /**
  * What keeps a date or a date-time from having a text, where it holds what the form does not
- * write:
+ * write: a format's write refusal is handed it by `unwritable`.
  *
- * - `YEAR`: a year that is an integer outside 0 to 9999, the form's four digits.
+ * - `YEAR`: a year that is an integer outside 0 to 9999, the form's four digits, or an instant
+ *   whose year at UTC is.
  *
  * A time holds nothing its form does not write: its offset is whole minutes, as RFC 3339's is.
  *
@@ -173,7 +176,7 @@ export type DateTimeTextReason = 'YEAR';
 
 /**
  * What keeps a duration or a period from having a text, where it holds what the form does not
- * write:
+ * write: a format's write refusal is handed it by `unwritable`.
  *
  * - `MAGNITUDE`: a duration whose magnitude is past 2^63 - 1 nanoseconds, which no text reads
  *   to.
@@ -181,157 +184,6 @@ export type DateTimeTextReason = 'YEAR';
  *   which no text reads to.
  */
 export type SpanTextReason = 'MAGNITUDE' | 'MONTHS_RANGE';
-
-/**
- * Why and where a text is no date, time or date-time, as data: what `dateRefusal`, `timeRefusal`
- * and `dateTimeRefusal` answer and a {@link DateTimeSyntaxError} states.
- */
-export interface DateTimeSyntaxRefusal {
-  /** Why the text was refused. */
-  readonly reason: DateTimeSyntaxReason;
-  /**
-   * The index, from 0, the {@link reason} names: into the UTF-16 units of a string and into the
-   * octets of a `Uint8Array`. Every reason names one.
-   */
-  readonly index: number;
-  /** What is wrong and where, as a predicate on the text that holds nothing of it; for reading. */
-  readonly detail: string;
-}
-
-/**
- * Why and where a text is no duration or period, as data: what `durationRefusal` and
- * `periodRefusal` answer, but for a length, and a {@link SpanSyntaxError} states.
- */
-export interface SpanSyntaxRefusal {
-  /** Why the text was refused. */
-  readonly reason: SpanSyntaxReason;
-  /**
-   * The index, from 0, the {@link reason} names: into the UTF-16 units of a string and into the
-   * octets of a `Uint8Array`. Every reason names one.
-   */
-  readonly index: number;
-  /** What is wrong and where, as a predicate on the text that holds nothing of it; for reading. */
-  readonly detail: string;
-}
-
-/**
- * The option of a date parser that refused the date a text names, as data: what a
- * {@link DateConstraintError} states.
- */
-export interface DateConstraintRefusal {
-  /** The option that refused the date. */
-  readonly constraint: DateConstraint;
-}
-
-/**
- * The option of a time parser that refused the time a text names, as data: what a
- * {@link TimeConstraintError} states.
- */
-export interface TimeConstraintRefusal {
-  /** The option that refused the time. */
-  readonly constraint: TimeConstraint;
-}
-
-/**
- * The option of a date-time parser that refused the date-time a text names, as data: what a
- * {@link DateTimeConstraintError} states.
- */
-export interface DateTimeConstraintRefusal {
-  /** The option that refused the date-time. */
-  readonly constraint: DateTimeConstraint;
-}
-
-/**
- * The option of a duration parser that refused a text, or the duration it names, as data: what a
- * {@link DurationConstraintError} states. It names no index.
- */
-export interface DurationConstraintRefusal {
-  /** The option that refused the text or the duration. */
-  readonly constraint: DurationConstraint;
-  /**
-   * The length the text was held to, in code points: the `minLength` of `MIN_LENGTH` or the
-   * `maxLength` of `MAX_LENGTH`. Absent for every other constraint.
-   */
-  readonly bound?: number;
-}
-
-/**
- * The option of a period parser that refused a text, or the period it names, as data: what a
- * {@link PeriodConstraintError} states. It names no index.
- */
-export interface PeriodConstraintRefusal {
-  /** The option that refused the text or the period. */
-  readonly constraint: PeriodConstraint;
-  /**
-   * The length the text was held to, in code points: the `minLength` of `MIN_LENGTH` or the
-   * `maxLength` of `MAX_LENGTH`. Absent for every other constraint.
-   */
-  readonly bound?: number;
-}
-
-/**
- * The limit a time or a date-time passes, its figure and where, as data: what `timeRefusal`
- * and `dateTimeRefusal` answer and a {@link DateTimeLimitError} states.
- */
-export interface DateTimeLimitRefusal {
-  /** The limit the text passed. */
-  readonly limit: DateTimeLimit;
-  /** The figure the text passed, as {@link DateTimeLimit} gives it: 9 digits of a fraction. */
-  readonly bound: number;
-  /**
-   * The index, from 0, the {@link limit} names, into the UTF-16 units of a string and into the
-   * octets of a `Uint8Array`; absent where it names no place, which no limit of this version
-   * does.
-   */
-  readonly index?: number;
-}
-
-/**
- * The limit a duration or a period passes, its figure and where, as data: what
- * `durationRefusal` and `periodRefusal` answer and a {@link SpanLimitError} states.
- */
-export interface SpanLimitRefusal {
-  /** The limit the text passed. */
-  readonly limit: SpanLimit;
-  /**
-   * The figure the text passed, as {@link SpanLimit} gives each: `9n` digits of a fraction,
-   * `2n ** 63n - 1n` nanoseconds, or `2n ** 31n - 1n` or `-(2n ** 31n)` months. A `bigint`, since
-   * a magnitude's figure is past 2^53 - 1.
-   */
-  readonly bound: bigint;
-  /**
-   * The index, from 0, the {@link limit} names, into the UTF-16 units of a string and into the
-   * octets of a `Uint8Array`; absent where it names no place, which no limit of this version
-   * does.
-   */
-  readonly index?: number;
-}
-
-/**
- * Why a date parser refused a text, as data: `'reason' in refusal` where the text is no date,
- * `'constraint' in refusal` where it is one and an option refused it. A date meets no limit.
- */
-export type DateRefusal = DateTimeSyntaxRefusal | DateConstraintRefusal;
-
-/**
- * Why a time parser refused a text, as data, told apart as a {@link DateRefusal} is, and
- * `'limit' in refusal` where the time passes a limit.
- */
-export type TimeRefusal = DateTimeSyntaxRefusal | TimeConstraintRefusal | DateTimeLimitRefusal;
-
-/** Why a date-time parser refused a text, as data, told apart as a {@link TimeRefusal} is. */
-export type DateTimeRefusal =
-  DateTimeSyntaxRefusal | DateTimeConstraintRefusal | DateTimeLimitRefusal;
-
-/**
- * Why a text was refused as a duration, as data: `'reason' in refusal` where the text is no
- * duration, `'constraint' in refusal` where an option refused the text's length or the duration,
- * and `'limit' in refusal` where the duration passes a limit.
- */
-export type DurationRefusal = SpanSyntaxRefusal | DurationConstraintRefusal | SpanLimitRefusal;
-
-/** Why a text was refused as a period, as data, told apart as a {@link DurationRefusal} is. */
-export type PeriodRefusal = SpanSyntaxRefusal | PeriodConstraintRefusal | SpanLimitRefusal;
 
 /**
  * Thrown when text is not a date, a time or a date-time of RFC 3339's form, or names one no
@@ -505,11 +357,11 @@ function spanLimitMessage(limit: SpanLimit, bound: bigint, index: number | undef
 }
 
 /**
- * Thrown by `dateText`, `timeText` and `dateTimeText` when the value's fields hold what RFC 3339's
- * form does not write: it is refused, and not written as text `parse` would refuse or read to
- * another value. {@link reason} says which part the form does not write. A value has no position,
- * so there is no index. The message says the reason too, holds nothing of the value, and may
- * change.
+ * Thrown by the library's write refusal of a date and of a date-time, `DATE_WRITE_REFUSAL` and
+ * `DATE_TIME_WRITE_REFUSAL`, when the value holds what RFC 3339's form does not write: it is
+ * refused, and not written as text a read would refuse or read to another value. {@link reason}
+ * says which part the form does not write. A value has no position, so there is no index. The
+ * message says the reason too, holds nothing of the value, and may change.
  *
  * A value that is none of its type, month 13 or a field that is no integer, is no such refusal:
  * it is a plain `RangeError`, or a `TypeError`, which names the field at fault and what it holds.
@@ -527,8 +379,9 @@ export class DateTimeTextError extends RangeError {
 }
 
 /**
- * Thrown by `durationText` and `periodText` when the value is past what the form reads: it is
- * refused, and not written as text `parse` would refuse. {@link reason} says which range it is
+ * Thrown by the library's write refusal of a duration and of a period, `DURATION_WRITE_REFUSAL`
+ * and `PERIOD_WRITE_REFUSAL`, when the value is past what the form reads: it is refused, and not
+ * written as text a read would refuse. {@link reason} says which range it is
  * past. A value has no position, so there is no index. The message says the reason too, holds
  * nothing of the value, and may change.
  */
@@ -549,11 +402,11 @@ export class SpanTextError extends RangeError {
 }
 
 /**
- * Thrown by a date parser's `parse` when the text is a date and the parser's options refuse it:
- * another type than {@link DateTimeSyntaxError}, so that text not of the form and a date outside
- * the options are told apart. {@link constraint} names the option. The message states the option
- * and its value, the parser's own, and nothing of the text or the date it names; it is for reading
- * and may change.
+ * Thrown by the library's refusals of a date format when the text is a date, or the value is one,
+ * and the format's options refuse it: another type than {@link DateTimeSyntaxError}, so that text
+ * not of the form and a date outside the options are told apart. {@link constraint} names the
+ * option. The message states the option and its value, the format's own, and nothing of the text
+ * or the date; it is for reading and may change.
  */
 export class DateConstraintError extends RangeError {
   override readonly name = 'DateConstraintError';
@@ -568,9 +421,9 @@ export class DateConstraintError extends RangeError {
 }
 
 /**
- * Thrown by a time parser's `parse` when the text is a time and the parser's options refuse it.
- * The message states the option and its value, and nothing of the text or the time it names; it
- * is for reading and may change.
+ * Thrown by the library's refusals of a time format when the format's options refuse a time. The
+ * message states the option and its value, and nothing of the text or the time; it is for reading
+ * and may change.
  */
 export class TimeConstraintError extends RangeError {
   override readonly name = 'TimeConstraintError';
@@ -585,9 +438,9 @@ export class TimeConstraintError extends RangeError {
 }
 
 /**
- * Thrown by a date-time parser's `parse` when the text is a date-time and the parser's options
- * refuse it. The message states the option and its value, and nothing of the text or the
- * date-time it names; it is for reading and may change.
+ * Thrown by the library's refusals of a date-time format when the format's options refuse a
+ * date-time. The message states the option and its value, and nothing of the text or the
+ * date-time; it is for reading and may change.
  */
 export class DateTimeConstraintError extends RangeError {
   override readonly name = 'DateTimeConstraintError';
@@ -602,11 +455,11 @@ export class DateTimeConstraintError extends RangeError {
 }
 
 /**
- * Thrown when the options of a duration parser, or the default `maxLength` of `parseDuration`,
- * refuse a text for its length, or the options refuse the duration it names: another type than
+ * Thrown by the library's refusals of a duration format when its options, `maxLength` by default
+ * among them, refuse a text for its length, or refuse the duration: another type than
  * {@link SpanSyntaxError}, so that text not of the form and one outside the options are told
- * apart. The message states the option and its value, and nothing of the text or the duration it
- * names; it is for reading and may change.
+ * apart. The message states the option and its value, and nothing of the text or the duration; it
+ * is for reading and may change.
  */
 export class DurationConstraintError extends RangeError {
   override readonly name = 'DurationConstraintError';
@@ -620,19 +473,30 @@ export class DurationConstraintError extends RangeError {
    */
   declare readonly bound?: number;
 
-  constructor(constraint: DurationConstraint, message: string, bound?: number) {
+  /**
+   * The length of the text refused, in code points, for `MIN_LENGTH` and `MAX_LENGTH`: of a read,
+   * the range read; of a write, the text the write would have answered. It is the `count` a
+   * caller's `length` refusal is handed. Absent for every other constraint. The message states the
+   * bound and not the count.
+   */
+  declare readonly count?: number;
+
+  constructor(constraint: DurationConstraint, message: string, bound?: number, count?: number) {
     super(message);
     this.constraint = constraint;
     if (bound !== undefined) {
       this.bound = bound;
     }
+    if (count !== undefined) {
+      this.count = count;
+    }
   }
 }
 
 /**
- * Thrown when the options of a period parser, or the default `maxLength` of `parsePeriod`, refuse a
- * text for its length, or the options refuse the period it names. The message states the option
- * and its value, and nothing of the text or the period it names; it is for reading and may change.
+ * Thrown by the library's refusals of a period format when its options, `maxLength` by default
+ * among them, refuse a text for its length, or refuse the period. The message states the option
+ * and its value, and nothing of the text or the period; it is for reading and may change.
  */
 export class PeriodConstraintError extends RangeError {
   override readonly name = 'PeriodConstraintError';
@@ -646,20 +510,31 @@ export class PeriodConstraintError extends RangeError {
    */
   declare readonly bound?: number;
 
-  constructor(constraint: PeriodConstraint, message: string, bound?: number) {
+  /**
+   * The length of the text refused, in code points, for `MIN_LENGTH` and `MAX_LENGTH`: of a read,
+   * the range read; of a write, the text the write would have answered. It is the `count` a
+   * caller's `length` refusal is handed. Absent for every other constraint. The message states the
+   * bound and not the count.
+   */
+  declare readonly count?: number;
+
+  constructor(constraint: PeriodConstraint, message: string, bound?: number, count?: number) {
     super(message);
     this.constraint = constraint;
     if (bound !== undefined) {
       this.bound = bound;
     }
+    if (count !== undefined) {
+      this.count = count;
+    }
   }
 }
 
 /**
- * Every refusal a read of a date, a time or a date-time raises: its syntax, constraint and limit
- * errors, and no other. {@link isDateTimeParserError} stands for catching them all, and
- * `instanceof` tells them apart. A minor version may add a kind, so a caller that matches every
- * kind keeps a default case. {@link DateTimeTextError}, a writer's, is none of them.
+ * Every refusal the library's read refusals of a date, a time and a date-time answer: its syntax,
+ * constraint and limit errors, and no other. {@link isDateTimeParserError} stands for catching them
+ * all, and `instanceof` tells them apart. A minor version may add a kind, so a caller that matches
+ * every kind keeps a default case. {@link DateTimeTextError}, a writer's, is none of them.
  */
 export type DateTimeParserError =
   | DateTimeSyntaxError
@@ -669,10 +544,10 @@ export type DateTimeParserError =
   | DateTimeLimitError;
 
 /**
- * Every refusal a read of a duration or a period raises: its syntax, constraint and limit
- * errors, and no other. {@link isSpanParserError} stands for catching them all, and `instanceof`
- * tells them apart. A minor version may add a kind, so a caller that matches every kind keeps a
- * default case. {@link SpanTextError}, a writer's, is none of them.
+ * Every refusal the library's read refusals of a duration and a period answer: its syntax,
+ * constraint and limit errors, and no other. {@link isSpanParserError} stands for catching them
+ * all, and `instanceof` tells them apart. A minor version may add a kind, so a caller that matches
+ * every kind keeps a default case. {@link SpanTextError}, a writer's, is none of them.
  */
 export type SpanParserError =
   SpanSyntaxError | DurationConstraintError | PeriodConstraintError | SpanLimitError;
@@ -696,22 +571,4 @@ export function isSpanParserError(error: unknown): error is SpanParserError {
     error instanceof PeriodConstraintError ||
     error instanceof SpanLimitError
   );
-}
-
-/** The error that states `refusal`. */
-export function dateTimeReadError(
-  refusal: DateTimeSyntaxRefusal | DateTimeLimitRefusal,
-): DateTimeSyntaxError | DateTimeLimitError {
-  return 'limit' in refusal
-    ? new DateTimeLimitError(refusal.limit, refusal.bound, refusal.index)
-    : new DateTimeSyntaxError(refusal.reason, refusal.index, refusal.detail);
-}
-
-/** The error that states `refusal`. */
-export function spanReadError(
-  refusal: SpanSyntaxRefusal | SpanLimitRefusal,
-): SpanSyntaxError | SpanLimitError {
-  return 'limit' in refusal
-    ? new SpanLimitError(refusal.limit, refusal.bound, refusal.index)
-    : new SpanSyntaxError(refusal.reason, refusal.index, refusal.detail);
 }

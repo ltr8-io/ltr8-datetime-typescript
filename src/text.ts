@@ -1,24 +1,9 @@
 /**
- * The text of a value: what the scanners read back to it, each fraction in the fewest digits
- * that state it. The `write` functions are given a value that is one of its type and refuse
- * nothing; the `require` functions judge a caller's value first, and say why one has no text.
+ * The text of a value: what the scanners read back to it, each fraction in the fewest digits that
+ * state it. Each function is given parts already judged to be a value's, and refuses nothing.
  */
 
-import { DateTimeTextError, SpanTextError, type DateTimeTextReason } from './errors.js';
-import {
-  dateFault,
-  durationFault,
-  nanoOfSecond,
-  periodFault,
-  timeFault,
-  yearUnwritten,
-  type Duration,
-  type OffsetDateTime,
-  type OffsetTime,
-  type Period,
-  type PlainDate,
-  type ZReading,
-} from './values.js';
+import type { ZReading } from './values.js';
 
 const NANO_DIGITS = 9;
 const NANOS_PER_SECOND = 1_000_000_000n;
@@ -26,115 +11,37 @@ const NANOS_PER_MINUTE = 60n * NANOS_PER_SECOND;
 const NANOS_PER_HOUR = 60n * NANOS_PER_MINUTE;
 const MONTHS_PER_YEAR = 12;
 
-/**
- * Refuses a value that has no text as a date.
- *
- * @throws TypeError if a field is of the wrong type
- * @throws DateTimeTextError if its year is an integer outside 0 to 9999
- * @throws RangeError if a field is otherwise out of its range
- */
-export function requireDateText(date: PlainDate, name: string): void {
-  refuse(dateFault(date, name), () => (yearUnwritten(date) ? 'YEAR' : undefined));
+export function writeDate(year: number, month: number, day: number): string {
+  return `${padded(year, 4)}-${padded(month, 2)}-${padded(day, 2)}`;
 }
 
-/**
- * Refuses a value that has no text as a time.
- *
- * @throws TypeError if a field is of the wrong type
- * @throws RangeError if a field is out of its range
- */
-export function requireTimeText(time: OffsetTime, name: string): void {
-  const fault = timeFault(time, name);
-  if (fault !== undefined) {
-    throw new RangeError(fault);
-  }
-}
-
-/**
- * Refuses a value that has no text as a date-time: its date is judged first.
- *
- * @throws TypeError if a field is of the wrong type
- * @throws DateTimeTextError if its year is an integer outside 0 to 9999
- * @throws RangeError if a field is otherwise out of its range
- */
-export function requireDateTimeText(dateTime: OffsetDateTime, name: string): void {
-  const inDate = dateFault(dateTime, name);
-  const inTime = timeFault(dateTime, name);
-  refuse(inDate, () => (yearUnwritten(dateTime) ? 'YEAR' : undefined));
-  if (inTime !== undefined) {
-    throw new RangeError(inTime);
-  }
-}
-
-/**
- * Refuses a value that has no text as a duration.
- *
- * @throws TypeError if `nanoseconds` is not a `bigint`
- * @throws SpanTextError if its magnitude is past 2^63 - 1 nanoseconds
- */
-export function requireDurationText(duration: Duration, name: string): void {
-  const fault = durationFault(duration, name);
-  if (fault !== undefined) {
-    throw new SpanTextError('MAGNITUDE');
-  }
-}
-
-/**
- * Refuses a value that has no text as a period.
- *
- * @throws TypeError if `months` is not a number
- * @throws SpanTextError if its months are an integer outside -2147483648 to 2147483647
- * @throws RangeError if its months are no integer
- */
-export function requirePeriodText(period: Period, name: string): void {
-  const fault = periodFault(period, name);
-  if (fault === undefined) {
-    return;
-  }
-  if (Number.isInteger(period.months)) {
-    throw new SpanTextError('MONTHS_RANGE');
-  }
-  throw new RangeError(fault);
-}
-
-/** Throws for `fault`, as the form's own refusal where `reason` names what it does not write. */
-function refuse(fault: string | undefined, reason: () => DateTimeTextReason | undefined): void {
-  if (fault === undefined) {
-    return;
-  }
-  const unwritten = reason();
-  if (unwritten !== undefined) {
-    throw new DateTimeTextError(unwritten);
-  }
-  throw new RangeError(fault);
-}
-
-export function writeDate(date: PlainDate): string {
-  return `${padded(date.year, 4)}-${padded(date.month, 2)}-${padded(date.day, 2)}`;
-}
-
-export function writeTime(time: OffsetTime, reading: ZReading = 'rfc9557'): string {
-  const clock = `${padded(time.hour, 2)}:${padded(time.minute, 2)}:${padded(time.second, 2)}`;
+/** `nanoOfSecond` is the whole fraction in nanoseconds, 0 to 999999999. */
+export function writeTime(
+  hour: number,
+  minute: number,
+  second: number,
+  nanoOfSecond: number,
+  offsetMinutes: number,
+  unknownOffset: boolean,
+  reading: ZReading,
+): string {
   return (
-    clock + fraction(nanoOfSecond(time)) + offset(time.offsetMinutes, time.unknownOffset, reading)
+    `${padded(hour, 2)}:${padded(minute, 2)}:${padded(second, 2)}` +
+    fraction(nanoOfSecond) +
+    offset(offsetMinutes, unknownOffset, reading)
   );
 }
 
-export function writeDateTime(dateTime: OffsetDateTime, reading: ZReading = 'rfc9557'): string {
-  return `${writeDate(dateTime)}T${writeTime(dateTime, reading)}`;
-}
-
-export function writeDuration(duration: Duration): string {
-  const nanos = duration.nanoseconds;
-  if (nanos === 0n) {
+export function writeDuration(nanoseconds: bigint): string {
+  if (nanoseconds === 0n) {
     return 'PT0S';
   }
-  const magnitude = nanos < 0n ? -nanos : nanos;
+  const magnitude = nanoseconds < 0n ? -nanoseconds : nanoseconds;
   const hours = magnitude / NANOS_PER_HOUR;
   const minutes = (magnitude % NANOS_PER_HOUR) / NANOS_PER_MINUTE;
   const seconds = (magnitude % NANOS_PER_MINUTE) / NANOS_PER_SECOND;
   const nano = Number(magnitude % NANOS_PER_SECOND);
-  let text = nanos < 0n ? '-PT' : 'PT';
+  let text = nanoseconds < 0n ? '-PT' : 'PT';
   if (hours !== 0n) {
     text += `${hours.toString()}H`;
   }
@@ -147,8 +54,7 @@ export function writeDuration(duration: Duration): string {
   return text;
 }
 
-export function writePeriod(period: Period): string {
-  const months = period.months;
+export function writePeriod(months: number): string {
   if (months === 0) {
     return 'P0M';
   }
@@ -187,9 +93,9 @@ function fraction(nano: number): string {
  * offset is `Z` and a known 0 `+00:00`, and under `rfc3339` a known 0 is `Z` and the unknown
  * offset `-00:00`.
  */
-function offset(minutes: number, unknown: boolean | undefined, reading: ZReading): string {
+function offset(minutes: number, unknown: boolean, reading: ZReading): string {
   if (minutes === 0) {
-    if (unknown === true) {
+    if (unknown) {
       return reading === 'rfc9557' ? 'Z' : '-00:00';
     }
     return reading === 'rfc9557' ? '+00:00' : 'Z';

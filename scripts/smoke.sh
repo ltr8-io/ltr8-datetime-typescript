@@ -32,58 +32,48 @@ import { createRequire } from 'node:module';
 
 // The surface is what test/surface.test.ts lists, in both forms of the package.
 const expected = [
+  'DATE_READ_REFUSAL',
+  'DATE_TIME_READ_REFUSAL',
+  'DATE_TIME_WRITE_REFUSAL',
+  'DATE_WRITE_REFUSAL',
+  'DURATION_READ_REFUSAL',
+  'DURATION_WRITE_REFUSAL',
   'DateConstraintError',
   'DateTimeConstraintError',
   'DateTimeLimitError',
   'DateTimeSyntaxError',
   'DateTimeTextError',
   'DurationConstraintError',
+  'PERIOD_READ_REFUSAL',
+  'PERIOD_WRITE_REFUSAL',
   'PeriodConstraintError',
+  'STANDARD_DATE_FORMAT',
+  'STANDARD_DATE_TIME_FORMAT',
+  'STANDARD_DURATION_FORMAT',
+  'STANDARD_PERIOD_FORMAT',
+  'STANDARD_TIME_FORMAT',
   'SpanLimitError',
   'SpanSyntaxError',
   'SpanTextError',
+  'TIME_READ_REFUSAL',
+  'TIME_WRITE_REFUSAL',
   'TimeConstraintError',
   'compareDateTimes',
   'compareDates',
   'compareTimes',
+  'dateFormat',
   'dateOptionViolations',
-  'dateParser',
-  'dateRefusal',
-  'dateText',
+  'dateTimeFormat',
   'dateTimeInstant',
   'dateTimeOptionViolations',
-  'dateTimeParser',
-  'dateTimeRefusal',
-  'dateTimeText',
+  'durationFormat',
   'durationOptionViolations',
-  'durationParser',
-  'durationRefusal',
-  'durationText',
   'isDateTimeParserError',
   'isSpanParserError',
-  'isValidDate',
-  'isValidDateTime',
-  'isValidDuration',
-  'isValidPeriod',
-  'isValidTime',
-  'parseDate',
-  'parseDateTime',
-  'parseDuration',
-  'parsePeriod',
-  'parseTime',
+  'periodFormat',
   'periodOptionViolations',
-  'periodParser',
-  'periodRefusal',
-  'periodText',
+  'timeFormat',
   'timeOptionViolations',
-  'timeParser',
-  'timeRefusal',
-  'timeText',
-  'tryParseDate',
-  'tryParseDateTime',
-  'tryParseDuration',
-  'tryParsePeriod',
-  'tryParseTime',
 ]
   .sort()
   .join();
@@ -94,6 +84,14 @@ if (Object.keys(esm).sort().join() !== expected) {
 const cjs = createRequire(import.meta.url)('@ltr8/datetime');
 if (Object.keys(cjs).sort().join() !== expected) {
   throw new Error(`CommonJS: exports ${Object.keys(cjs).join()}`);
+}
+
+// A format of each form reads and writes back what it read.
+for (const library of [esm, cjs]) {
+  const format = library.STANDARD_DATE_TIME_FORMAT;
+  if (format.write(format.read('2026-12-27T10:15:30.5+05:30')) !== '2026-12-27T10:15:30.5+05:30') {
+    throw new Error('a date-time is not written as it was read');
+  }
 }
 EOF
 echo "==> loads as an ES module and as CommonJS"

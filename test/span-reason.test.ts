@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  isValidDuration,
-  isValidPeriod,
-  parseDuration,
-  parsePeriod,
   SpanSyntaxError,
-  tryParseDuration,
-  tryParsePeriod,
+  STANDARD_DURATION_FORMAT,
+  STANDARD_PERIOD_FORMAT,
   type SpanSyntaxReason,
 } from '../src/index.js';
 import { scanDuration, scanPeriod } from '../src/spanGrammar.js';
@@ -24,16 +20,16 @@ import {
 type Span = 'DURATION' | 'PERIOD';
 
 const PARSE: Record<Span, (text: string) => unknown> = {
-  DURATION: parseDuration,
-  PERIOD: parsePeriod,
+  DURATION: STANDARD_DURATION_FORMAT.read,
+  PERIOD: STANDARD_PERIOD_FORMAT.read,
 };
 const TRY_PARSE: Record<Span, (text: string) => unknown> = {
-  DURATION: tryParseDuration,
-  PERIOD: tryParsePeriod,
+  DURATION: STANDARD_DURATION_FORMAT.tryRead,
+  PERIOD: STANDARD_PERIOD_FORMAT.tryRead,
 };
 const IS_VALID: Record<Span, (text: string) => boolean> = {
-  DURATION: isValidDuration,
-  PERIOD: isValidPeriod,
+  DURATION: STANDARD_DURATION_FORMAT.isValid,
+  PERIOD: STANDARD_PERIOD_FORMAT.isValid,
 };
 
 /** Every refusal: the span, the text, the reason, and the index it names. */
@@ -201,55 +197,63 @@ describe('a text that is not a span of the form', () => {
 
 describe('a span of the form', () => {
   it('reads to the sum of its components, a day 24 hours and a week seven days', () => {
-    expect(parseDuration('PT90M')).toEqual(duration(90n * NANOS_PER_MINUTE));
-    expect(parseDuration('PT1H30M')).toEqual(duration(90n * NANOS_PER_MINUTE));
-    expect(parseDuration('P0DT5400S')).toEqual(duration(90n * NANOS_PER_MINUTE));
-    expect(parseDuration('P3W')).toEqual(duration(21n * NANOS_PER_DAY));
-    expect(parseDuration('P1D')).toEqual(duration(NANOS_PER_DAY));
-    expect(parseDuration('P1DT12H')).toEqual(duration(36n * 60n * NANOS_PER_MINUTE));
-    expect(parseDuration('PT1H30S')).toEqual(
+    expect(STANDARD_DURATION_FORMAT.read('PT90M')).toEqual(duration(90n * NANOS_PER_MINUTE));
+    expect(STANDARD_DURATION_FORMAT.read('PT1H30M')).toEqual(duration(90n * NANOS_PER_MINUTE));
+    expect(STANDARD_DURATION_FORMAT.read('P0DT5400S')).toEqual(duration(90n * NANOS_PER_MINUTE));
+    expect(STANDARD_DURATION_FORMAT.read('P3W')).toEqual(duration(21n * NANOS_PER_DAY));
+    expect(STANDARD_DURATION_FORMAT.read('P1D')).toEqual(duration(NANOS_PER_DAY));
+    expect(STANDARD_DURATION_FORMAT.read('P1DT12H')).toEqual(
+      duration(36n * 60n * NANOS_PER_MINUTE),
+    );
+    expect(STANDARD_DURATION_FORMAT.read('PT1H30S')).toEqual(
       duration(60n * NANOS_PER_MINUTE + NANOS_PER_MINUTE / 2n),
     );
-    expect(parseDuration('PT36H')).toEqual(duration(36n * 60n * NANOS_PER_MINUTE));
-    expect(parseDuration('-PT0S')).toEqual(duration(0n));
-    expect(parseDuration('PT0S')).toEqual(duration(0n));
-    expect(parseDuration('-PT1.5S')).toEqual(duration(-1_500_000_000n));
-    expect(parseDuration('PT0.5S')).toEqual(duration(500_000_000n));
-    expect(parseDuration('PT0.000000001S')).toEqual(duration(1n));
-    expect(parseDuration('PT000000000000000000000000001S')).toEqual(duration(1_000_000_000n));
-    expect(parseDuration('PT9223372036.854775807S')).toEqual(duration(LONGEST));
-    expect(parseDuration('-PT2562047H47M16.854775807S')).toEqual(duration(-LONGEST));
-    expect(parseDuration('P15250W')).toEqual(duration(15_250n * 7n * NANOS_PER_DAY));
-    expect(parsePeriod('P12M')).toEqual(period(12));
-    expect(parsePeriod('P1Y')).toEqual(period(12));
-    expect(parsePeriod('P18M')).toEqual(period(18));
-    expect(parsePeriod('P1Y6M')).toEqual(period(18));
-    expect(parsePeriod('-P1Y6M')).toEqual(period(-18));
-    expect(parsePeriod('P0Y')).toEqual(period(0));
-    expect(parsePeriod('P0000000000000000000001M')).toEqual(period(1));
-    expect(parsePeriod('P2147483647M')).toEqual(period(2_147_483_647));
-    expect(parsePeriod('-P2147483648M')).toEqual(period(-2_147_483_648));
-    expect(parsePeriod('P178956970Y7M')).toEqual(period(2_147_483_647));
-    expect(parsePeriod('-P178956970Y8M')).toEqual(period(-2_147_483_648));
+    expect(STANDARD_DURATION_FORMAT.read('PT36H')).toEqual(duration(36n * 60n * NANOS_PER_MINUTE));
+    expect(STANDARD_DURATION_FORMAT.read('-PT0S')).toEqual(duration(0n));
+    expect(STANDARD_DURATION_FORMAT.read('PT0S')).toEqual(duration(0n));
+    expect(STANDARD_DURATION_FORMAT.read('-PT1.5S')).toEqual(duration(-1_500_000_000n));
+    expect(STANDARD_DURATION_FORMAT.read('PT0.5S')).toEqual(duration(500_000_000n));
+    expect(STANDARD_DURATION_FORMAT.read('PT0.000000001S')).toEqual(duration(1n));
+    expect(STANDARD_DURATION_FORMAT.read('PT000000000000000000000000001S')).toEqual(
+      duration(1_000_000_000n),
+    );
+    expect(STANDARD_DURATION_FORMAT.read('PT9223372036.854775807S')).toEqual(duration(LONGEST));
+    expect(STANDARD_DURATION_FORMAT.read('-PT2562047H47M16.854775807S')).toEqual(
+      duration(-LONGEST),
+    );
+    expect(STANDARD_DURATION_FORMAT.read('P15250W')).toEqual(
+      duration(15_250n * 7n * NANOS_PER_DAY),
+    );
+    expect(STANDARD_PERIOD_FORMAT.read('P12M')).toEqual(period(12));
+    expect(STANDARD_PERIOD_FORMAT.read('P1Y')).toEqual(period(12));
+    expect(STANDARD_PERIOD_FORMAT.read('P18M')).toEqual(period(18));
+    expect(STANDARD_PERIOD_FORMAT.read('P1Y6M')).toEqual(period(18));
+    expect(STANDARD_PERIOD_FORMAT.read('-P1Y6M')).toEqual(period(-18));
+    expect(STANDARD_PERIOD_FORMAT.read('P0Y')).toEqual(period(0));
+    expect(STANDARD_PERIOD_FORMAT.read('P0000000000000000000001M')).toEqual(period(1));
+    expect(STANDARD_PERIOD_FORMAT.read('P2147483647M')).toEqual(period(2_147_483_647));
+    expect(STANDARD_PERIOD_FORMAT.read('-P2147483648M')).toEqual(period(-2_147_483_648));
+    expect(STANDARD_PERIOD_FORMAT.read('P178956970Y7M')).toEqual(period(2_147_483_647));
+    expect(STANDARD_PERIOD_FORMAT.read('-P178956970Y8M')).toEqual(period(-2_147_483_648));
   });
 
   it('refuses a T that ends the text: a component follows every T', () => {
     for (const text of ['P1DT', '-P1DT', 'P0DT', 'P106751DT']) {
       expect(refusal('DURATION', text).reason).toBe('END');
-      expect(tryParseDuration(text)).toBeUndefined();
-      expect(isValidDuration(text)).toBe(false);
+      expect(STANDARD_DURATION_FORMAT.tryRead(text)).toBeUndefined();
+      expect(STANDARD_DURATION_FORMAT.isValid(text)).toBe(false);
     }
     expect(detail('DURATION', 'P1DT')).toBe('ends at index 4, where a digit belongs');
     // With no component before it either, there is none at all; a week stands alone.
     expect(refusal('DURATION', 'PT').reason).toBe('EMPTY');
     expect(refusal('DURATION', '-PT').reason).toBe('EMPTY');
     expect(refusal('DURATION', 'P1WT').reason).toBe('TRAILING');
-    expect(parseDuration('P1DT0S')).toEqual(duration(NANOS_PER_DAY));
+    expect(STANDARD_DURATION_FORMAT.read('P1DT0S')).toEqual(duration(NANOS_PER_DAY));
   });
 
   it('reads zero under a sign as zero and never negative zero', () => {
-    expect(Object.is(parsePeriod('-P0M').months, 0)).toBe(true);
-    expect(parseDuration('-PT0S').nanoseconds).toBe(0n);
+    expect(Object.is(STANDARD_PERIOD_FORMAT.read('-P0M').months, 0)).toBe(true);
+    expect(STANDARD_DURATION_FORMAT.read('-PT0S').nanoseconds).toBe(0n);
   });
 
   it('answers a frozen value, the same from each of the three forms', () => {
@@ -264,8 +268,8 @@ describe('a span of the form', () => {
       expect(Object.isFrozen(TRY_PARSE[span](text))).toBe(true);
       expect(IS_VALID[span](text)).toBe(true);
     }
-    expect(Object.keys(parseDuration('PT1S'))).toEqual(['nanoseconds']);
-    expect(Object.keys(parsePeriod('P1M'))).toEqual(['months']);
+    expect(Object.keys(STANDARD_DURATION_FORMAT.read('PT1S'))).toEqual(['nanoseconds']);
+    expect(Object.keys(STANDARD_PERIOD_FORMAT.read('P1M'))).toEqual(['months']);
   });
 });
 
@@ -316,7 +320,7 @@ describe('a component of more digits than the host holds as a bigint', () => {
     holdNoLong();
     const zeros = '0'.repeat(400_000);
     const longest = `P${zeros}DT${zeros}9223372036.854775807S`;
-    expect(scanDuration(`PT${zeros}1S`, true)).toEqual(parseDuration('PT1S'));
+    expect(scanDuration(`PT${zeros}1S`, true)).toEqual(STANDARD_DURATION_FORMAT.read('PT1S'));
     expect(scanDuration(longest, true)).toEqual(duration(LONGEST));
     expect(scanDuration(`-P${zeros}W`, true)).toEqual(duration(0n));
     expect(scanPeriod(`-P${zeros}Y${zeros}2147483648M`, true)).toEqual(period(-2147483648));

@@ -1,11 +1,11 @@
 import { isLongerThanCodePoints, isShorterThanCodePoints } from '@ltr8/unicode-units';
 import type { OptionViolation } from './options.js';
 
-/** The lengths of a span's text a parser is given, each of which may be left out. */
+/** The lengths of a span's text a format is given, each of which may be left out. */
 export interface LengthOptions {
   /**
    * The least length of a text admitted, in code points of the text as it is written: an integer of
-   * 0 or more and no more than {@link maxLength}. Unset, any.
+   * 0 or more and no more than {@link maxLength}. Default 0, which admits any.
    */
   readonly minLength?: number;
   /**
@@ -17,7 +17,7 @@ export interface LengthOptions {
   readonly maxLength?: number;
 }
 
-/** The lengths a parser admits a text of, as they are settled. */
+/** The lengths a format admits a text of, as they are settled. */
 export interface Lengths {
   readonly minLength?: number;
   readonly maxLength: number;
@@ -31,14 +31,14 @@ export interface Lengths {
  */
 export type LengthConstraint = 'MIN_LENGTH' | 'MAX_LENGTH';
 
-/** The `maxLength` of a parser that is given none. */
+/** The `maxLength` of a format that is given none. */
 const USUAL_LENGTH = 64;
 
-/** The greatest `maxLength` a parser is made with. */
+/** The greatest `maxLength` a format is made with. */
 const MOST_LENGTH = 512;
 
 /**
- * The lengths no parser is made with: `minLength` out of its range, `maxLength` out of its own, and
+ * The lengths no format is made with: `minLength` out of its range, `maxLength` out of its own, and
  * a least above the greatest, given or by default, where each is in range.
  *
  * @throws TypeError if a length is given and is not a number

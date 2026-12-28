@@ -1,27 +1,26 @@
-/** What every configured parser judges of its options and its values, stated once. */
+/** What every format judges of its options and its values, stated once. */
 
 import { isZReading, zReadingFault } from './values.js';
 
 /**
- * What is wrong with options that make no parser:
+ * What is wrong with options that make no format:
  *
  * - `OUT_OF_RANGE`: the option's value is not one it can have: a bound that is not a value of
  *   the format, `fractionDigits` that is not an integer from 0 to 9, `multipleOf` that is not
  *   greater than zero or not a value of the format, `minLength` that is not an integer from 0 to
  *   512, `maxLength` that is not one from 1 to 512, and `zReading` that is neither `rfc9557` nor
  *   `rfc3339`.
- * - `CONFLICT`: the option and {@link OptionViolation.other} admit nothing between them. `minLength`
- *   is above `maxLength`, given or by default. Or both
- *   forms of one side are set, `min` with `exclusiveMin` or `max` with `exclusiveMax`, where a
- *   bound is one or the other; or the lower bound is after the upper; or the two are one value
- *   and either is exclusive.
+ * - `CONFLICT`: the option and {@link OptionViolation.other} admit nothing between them.
+ *   `minLength` is above `maxLength`, given or by default. Or both forms of one side are set,
+ *   `min` with `exclusiveMin` or `max` with `exclusiveMax`, where a bound is one or the other; or
+ *   the lower bound is after the upper; or the two are one value and either is exclusive.
  *
  * A minor version may add a reason; a caller that matches every reason keeps a default case.
  */
 export type OptionRule = 'OUT_OF_RANGE' | 'CONFLICT';
 
 /**
- * One reason options make no parser, as frozen plain data. An option is named as the options
+ * One reason options make no format, as frozen plain data. An option is named as the options
  * object spells it: `min`, `exclusiveMax`, `fractionDigits`, `multipleOf`, `maxLength`.
  */
 export interface OptionViolation<Option extends string> {
@@ -59,59 +58,46 @@ export interface Kind<T> {
   readonly text: (value: T) => string;
   /** A frozen copy holding the fields of the type and no other. */
   readonly copy: (value: T) => T;
+  /** The fields of the type, each of which {@link heldValue} reads once. */
+  readonly fields: readonly string[];
+}
+
+/**
+ * A value given as an option, with each field of `kind` read from it once into a plain object, and
+ * every other field left behind; what is no object, as it is. The format judges, keeps and states
+ * what this answers, and asks the caller's value nothing again, so that a getter answering two
+ * values in turn is judged and kept by its first.
+ */
+export function heldValue<T>(value: T, kind: Kind<T>): T {
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  const given = value as Readonly<Record<string, unknown>>;
+  const held: Record<string, unknown> = {};
+  for (const field of kind.fields) {
+    const read = given[field];
+    if (read !== undefined) {
+      held[field] = read;
+    }
+  }
+  return held as T;
+}
+
+/**
+ * The bounds of `bounds`, each read once in the order `min`, `exclusiveMin`, `max`, `exclusiveMax`
+ * and held as {@link heldValue} holds it; a bound not set is absent.
+ */
+export function heldBounds<T>(bounds: Bounds<T>, kind: Kind<T>): Bounds<T> {
+  const { min, exclusiveMin, max, exclusiveMax } = bounds;
+  return {
+    ...(min === undefined ? {} : { min: heldValue(min, kind) }),
+    ...(exclusiveMin === undefined ? {} : { exclusiveMin: heldValue(exclusiveMin, kind) }),
+    ...(max === undefined ? {} : { max: heldValue(max, kind) }),
+    ...(exclusiveMax === undefined ? {} : { exclusiveMax: heldValue(exclusiveMax, kind) }),
+  };
 }
 
 const NANO_DIGITS = 9;
-
-/** The octets a call of `String.fromCharCode` is given at most. */
-const CHUNK = 4096;
-
-/**
- * The text a scanner reads: a string as it is, and octets as the characters of their values, one
- * a UTF-16 unit, so that an index into the one is the index into the other. Every character of
- * every form is ASCII, where an octet of UTF-8 is its character; an octet past ASCII is a
- * character past it, which no form holds, and is refused where it stands as any other is.
- */
-function textOf(text: string | Uint8Array): string {
-  if (typeof text === 'string') {
-    return text;
-  }
-  let out = '';
-  for (let at = 0; at < text.length; at += CHUNK) {
-    out += String.fromCharCode(...text.subarray(at, at + CHUNK));
-  }
-  return out;
-}
-
-/**
- * Whether a value given as a text is one: a caller outside the type checker may give anything. An
- * object that only inherits from `Uint8Array` is an instance of it and no view, and throws where its
- * length is asked.
- */
-export function isText(text: unknown): text is string | Uint8Array {
-  return typeof text === 'string' || (ArrayBuffer.isView(text) && text instanceof Uint8Array);
-}
-
-/** @throws TypeError if `text` is neither a string nor a `Uint8Array` */
-export function requireIsText(text: string | Uint8Array): void {
-  if (!isText(text)) {
-    throw new TypeError('text must be a string or a Uint8Array');
-  }
-}
-
-/** @throws TypeError if `text` is neither a string nor a `Uint8Array` */
-export function requireText(text: string | Uint8Array): string {
-  requireIsText(text);
-  return textOf(text);
-}
-
-/** What `scan` reads of `text` without explaining, or undefined for what is no text. */
-export function scanned<T>(
-  text: string | Uint8Array,
-  scan: (text: string, explain: false) => T | undefined,
-): T | undefined {
-  return isText(text) ? scan(textOf(text), false) : undefined;
-}
 
 /** @throws TypeError if `options` is not an object */
 export function requireOptions(options: unknown): void {
@@ -242,7 +228,9 @@ export function zReadingOutOfRange(zReading: unknown): OptionViolation<'zReading
     : [{ rule: 'OUT_OF_RANGE', option: 'zReading', message: zReadingFault() }];
 }
 
-/** The step a value's fraction of a second in nanoseconds must be a multiple of, 1 admitting all. */
+/**
+ * The step a value's fraction of a second in nanoseconds must be a multiple of, 1 admitting all.
+ */
 export function fractionStep(fractionDigits: number | undefined): number {
   return fractionDigits === undefined ? 1 : 10 ** (NANO_DIGITS - fractionDigits);
 }
@@ -268,7 +256,7 @@ export function brokenBound<T>(
     : undefined;
 }
 
-/** The bounds set, each a frozen copy, so that what the caller holds is no part of the parser. */
+/** The bounds set, each a frozen copy, so that what the caller holds is no part of the format. */
 export function resolvedBounds<T>(bounds: Bounds<T>, kind: Kind<T>): Bounds<T> {
   const { min, exclusiveMin, max, exclusiveMax } = bounds;
   return {
@@ -294,7 +282,7 @@ export function boundOf<T>(bounds: Bounds<T>, bound: Bound): T | undefined {
 }
 
 /**
- * The message of a constraint error: the option broken and its value, the parser's own, and
+ * The message of a constraint error: the option broken and its value, the format's own, and
  * nothing of the value refused, which is named only by what it is, `subject`.
  */
 export function refusal(subject: string, constraint: string, figure: string): string {
@@ -315,7 +303,7 @@ export function refusal(subject: string, constraint: string, figure: string): st
 }
 
 /**
- * Refuses options no parser can be built with.
+ * Refuses options no format can be made with.
  *
  * @throws RangeError at the first of `violations`, in its words
  */

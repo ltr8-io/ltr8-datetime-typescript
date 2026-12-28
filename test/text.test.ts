@@ -1,17 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dateText,
-  dateTimeText,
   DateTimeTextError,
-  durationText,
-  parseDate,
-  parseDateTime,
-  parseDuration,
-  parsePeriod,
-  parseTime,
-  periodText,
   SpanTextError,
-  timeText,
+  STANDARD_DATE_FORMAT,
+  STANDARD_DATE_TIME_FORMAT,
+  STANDARD_DURATION_FORMAT,
+  STANDARD_PERIOD_FORMAT,
+  STANDARD_TIME_FORMAT,
   type Duration,
   type OffsetDateTime,
   type OffsetTime,
@@ -78,6 +73,7 @@ const DURATIONS: readonly (readonly [bigint, string])[] = [
   [500_000_000n, 'PT0.5S'],
   [-1_500_000_000n, '-PT1.5S'],
   [1n, 'PT0.000000001S'],
+  [-1n, '-PT0.000000001S'],
   [-10n, '-PT0.00000001S'],
   [10_120_000_000n, 'PT10.12S'],
   [100n * NANOS_PER_HOUR + 1n, 'PT100H0.000000001S'],
@@ -98,60 +94,72 @@ const PERIODS: readonly (readonly [number, string])[] = [
 
 describe('the text of a value', () => {
   it.each(DATES)('of the date %j is %s, which is read back to it', (value, text) => {
-    expect(dateText(value)).toBe(text);
-    expect(parseDate(text)).toEqual(value);
+    expect(STANDARD_DATE_FORMAT.write(value)).toBe(text);
+    expect(STANDARD_DATE_FORMAT.read(text)).toEqual(value);
   });
 
   it.each(TIMES)('of the time %j is %s, which is read back to it', (value, text) => {
-    expect(timeText(value)).toBe(text);
-    expect(parseTime(text)).toEqual(value);
+    expect(STANDARD_TIME_FORMAT.write(value)).toBe(text);
+    expect(STANDARD_TIME_FORMAT.read(text)).toEqual(value);
   });
 
   it.each(DATE_TIMES)('of the date-time %j is %s, which is read back to it', (value, text) => {
-    expect(dateTimeText(value)).toBe(text);
-    expect(parseDateTime(text)).toEqual(value);
+    expect(STANDARD_DATE_TIME_FORMAT.write(value)).toBe(text);
+    expect(STANDARD_DATE_TIME_FORMAT.read(text)).toEqual(value);
   });
 
   it.each(DURATIONS)('of the duration of %d nanoseconds is %s', (nanoseconds, text) => {
-    expect(durationText(duration(nanoseconds))).toBe(text);
-    expect(parseDuration(text)).toEqual(duration(nanoseconds));
+    expect(STANDARD_DURATION_FORMAT.write(duration(nanoseconds))).toBe(text);
+    expect(STANDARD_DURATION_FORMAT.read(text)).toEqual(duration(nanoseconds));
   });
 
   it.each(PERIODS)('of the period of %d months is %s', (months, text) => {
-    expect(periodText(period(months))).toBe(text);
-    expect(parsePeriod(text)).toEqual(period(months));
+    expect(STANDARD_PERIOD_FORMAT.write(period(months))).toBe(text);
+    expect(STANDARD_PERIOD_FORMAT.read(text)).toEqual(period(months));
   });
 
   it('is the shortest spelling of a text read', () => {
-    expect(timeText(parseTime('12:00:00.500z'))).toBe('12:00:00.5Z');
-    expect(timeText(parseTime('12:00:00.000000000-00:00'))).toBe('12:00:00Z');
-    expect(timeText(parseTime('12:00:00+00:00'))).toBe('12:00:00+00:00');
-    expect(dateTimeText(parseDateTime('2026-01-01t20:00:00.10+00:00'))).toBe(
-      '2026-01-01T20:00:00.1+00:00',
+    expect(STANDARD_TIME_FORMAT.write(STANDARD_TIME_FORMAT.read('12:00:00.500z'))).toBe(
+      '12:00:00.5Z',
     );
-    expect(durationText(parseDuration('P1DT1H'))).toBe('PT25H');
-    expect(durationText(parseDuration('P2W'))).toBe('PT336H');
-    expect(durationText(parseDuration('PT90M'))).toBe('PT1H30M');
-    expect(durationText(parseDuration('-PT0.500S'))).toBe('-PT0.5S');
-    expect(durationText(parseDuration('-PT0S'))).toBe('PT0S');
-    expect(periodText(parsePeriod('P18M'))).toBe('P1Y6M');
-    expect(periodText(parsePeriod('-P0Y0M'))).toBe('P0M');
+    expect(STANDARD_TIME_FORMAT.write(STANDARD_TIME_FORMAT.read('12:00:00.000000000-00:00'))).toBe(
+      '12:00:00Z',
+    );
+    expect(STANDARD_TIME_FORMAT.write(STANDARD_TIME_FORMAT.read('12:00:00+00:00'))).toBe(
+      '12:00:00+00:00',
+    );
+    expect(
+      STANDARD_DATE_TIME_FORMAT.write(
+        STANDARD_DATE_TIME_FORMAT.read('2026-01-01t20:00:00.10+00:00'),
+      ),
+    ).toBe('2026-01-01T20:00:00.1+00:00');
+    expect(STANDARD_DURATION_FORMAT.write(STANDARD_DURATION_FORMAT.read('P1DT1H'))).toBe('PT25H');
+    expect(STANDARD_DURATION_FORMAT.write(STANDARD_DURATION_FORMAT.read('P2W'))).toBe('PT336H');
+    expect(STANDARD_DURATION_FORMAT.write(STANDARD_DURATION_FORMAT.read('PT90M'))).toBe('PT1H30M');
+    expect(STANDARD_DURATION_FORMAT.write(STANDARD_DURATION_FORMAT.read('-PT0.500S'))).toBe(
+      '-PT0.5S',
+    );
+    expect(STANDARD_DURATION_FORMAT.write(STANDARD_DURATION_FORMAT.read('-PT0S'))).toBe('PT0S');
+    expect(STANDARD_PERIOD_FORMAT.write(STANDARD_PERIOD_FORMAT.read('P18M'))).toBe('P1Y6M');
+    expect(STANDARD_PERIOD_FORMAT.write(STANDARD_PERIOD_FORMAT.read('-P0Y0M'))).toBe('P0M');
   });
 
   it('keeps an offset beyond eighteen hours as it is written', () => {
-    expect(timeText(parseTime('21:30:00+20:00'))).toBe('21:30:00+20:00');
-    expect(dateTimeText(parseDateTime('2026-01-01t20:00:00+20:00'))).toBe(
-      '2026-01-01T20:00:00+20:00',
+    expect(STANDARD_TIME_FORMAT.write(STANDARD_TIME_FORMAT.read('21:30:00+20:00'))).toBe(
+      '21:30:00+20:00',
     );
-    expect(dateTimeText(parseDateTime('9999-12-31T23:00:00-20:00'))).toBe(
-      '9999-12-31T23:00:00-20:00',
-    );
+    expect(
+      STANDARD_DATE_TIME_FORMAT.write(STANDARD_DATE_TIME_FORMAT.read('2026-01-01t20:00:00+20:00')),
+    ).toBe('2026-01-01T20:00:00+20:00');
+    expect(
+      STANDARD_DATE_TIME_FORMAT.write(STANDARD_DATE_TIME_FORMAT.read('9999-12-31T23:00:00-20:00')),
+    ).toBe('9999-12-31T23:00:00-20:00');
   });
 
   it('is written from a value with more fields than its type has', () => {
     const moment = dateTime(2026, 6, 30, 12, 0, 0, 500_000_000, 330);
-    expect(dateText(moment)).toBe('2026-06-30');
-    expect(timeText(moment)).toBe('12:00:00.5+05:30');
+    expect(STANDARD_DATE_FORMAT.write(moment)).toBe('2026-06-30');
+    expect(STANDARD_TIME_FORMAT.write(moment)).toBe('12:00:00.5+05:30');
   });
 });
 
@@ -173,10 +181,10 @@ function unwritten(write: () => string): { type: unknown; reason: unknown; messa
 }
 
 describe('a value whose fields hold what the form does not write', () => {
-  it.each([date(-1, 12, 31), date(10_000, 1, 1), date(-5, 13, 40)])(
+  it.each([date(-1, 12, 31), date(10_000, 1, 1), date(-5, 12, 31), date(1e21, 2, 29)])(
     'refuses the date %j for its year, and says nothing of it',
     (value) => {
-      expect(unwritten(() => dateText(value))).toEqual({
+      expect(unwritten(() => STANDARD_DATE_FORMAT.write(value))).toEqual({
         type: DateTimeTextError,
         reason: 'YEAR',
         message: 'the value has no RFC 3339 text: its year is outside 0000 to 9999',
@@ -194,19 +202,43 @@ describe('a value whose fields hold what the form does not write', () => {
   ])('the time %j, its offset no whole number of minutes, is no time', (value, message) => {
     // An offset is whole minutes, as RFC 3339's is: one that is not is out of its range, and
     // no value the form leaves unwritten.
-    expect(unwritten(() => timeText(value))).toEqual({
+    expect(unwritten(() => STANDARD_TIME_FORMAT.write(value))).toEqual({
       type: RangeError,
       reason: undefined,
       message,
     });
   });
 
-  it('refuses a date-time for its year before the offset is judged', () => {
-    expect(unwritten(() => dateTimeText(dateTime(10_000, 1, 1, 12, 0, 0, 0, 0.5))).reason).toBe(
-      'YEAR',
-    );
-    expect(unwritten(() => dateTimeText(dateTime(-5, 1, 1, 12, 0, 0, 0, 0))).reason).toBe('YEAR');
-    expect(unwritten(() => dateTimeText(dateTime(2026, 1, 31, 12, 0, 0, 0, 0.5)))).toMatchObject({
+  it('judges a part no value has before the year the form cannot spell', () => {
+    // A write of parts checks in one order: a part out of its range, then what the form cannot
+    // spell, then the options. 1.0 refused the year first, whatever else was wrong.
+    expect(unwritten(() => STANDARD_DATE_FORMAT.write(date(-5, 13, 40)))).toEqual({
+      type: RangeError,
+      reason: undefined,
+      message: 'date.month is 13, not an integer from 1 to 12',
+    });
+    expect(unwritten(() => STANDARD_DATE_FORMAT.writeParts(10_000, 2, 30))).toEqual({
+      type: RangeError,
+      reason: undefined,
+      message: 'day is 30, not an integer from 1 to 29',
+    });
+    expect(
+      unwritten(() => STANDARD_DATE_TIME_FORMAT.write(dateTime(10_000, 1, 1, 12, 0, 0, 0, 0.5))),
+    ).toEqual({
+      type: RangeError,
+      reason: undefined,
+      message: 'dateTime.offsetMinutes is 0.5, not an integer from -1439 to 1439',
+    });
+    expect(
+      unwritten(() => STANDARD_DATE_TIME_FORMAT.write(dateTime(10_000, 1, 1, 12, 0, 0, 0, 0)))
+        .reason,
+    ).toBe('YEAR');
+    expect(
+      unwritten(() => STANDARD_DATE_TIME_FORMAT.write(dateTime(-5, 1, 1, 12, 0, 0, 0, 0))).reason,
+    ).toBe('YEAR');
+    expect(
+      unwritten(() => STANDARD_DATE_TIME_FORMAT.write(dateTime(2026, 1, 31, 12, 0, 0, 0, 0.5))),
+    ).toMatchObject({
       type: RangeError,
       reason: undefined,
     });
@@ -215,7 +247,7 @@ describe('a value whose fields hold what the form does not write', () => {
   it.each([LONGEST + 1n, -LONGEST - 1n, 400_000n * NANOS_PER_DAY, -(2n ** 63n)])(
     'refuses the duration of %d nanoseconds for its magnitude, and says nothing of it',
     (nanoseconds) => {
-      expect(unwritten(() => durationText(duration(nanoseconds)))).toEqual({
+      expect(unwritten(() => STANDARD_DURATION_FORMAT.write(duration(nanoseconds)))).toEqual({
         type: SpanTextError,
         reason: 'MAGNITUDE',
         message: 'the value has no text of the form: its magnitude is past 2^63 - 1 nanoseconds',
@@ -226,7 +258,7 @@ describe('a value whose fields hold what the form does not write', () => {
   it.each([2_147_483_648, -2_147_483_649, 2 ** 53])(
     'refuses the period of %d months for their range, and says nothing of them',
     (months) => {
-      expect(unwritten(() => periodText(period(months)))).toEqual({
+      expect(unwritten(() => STANDARD_PERIOD_FORMAT.write(period(months)))).toEqual({
         type: SpanTextError,
         reason: 'MONTHS_RANGE',
         message:
@@ -238,7 +270,7 @@ describe('a value whose fields hold what the form does not write', () => {
   it('is a RangeError, with a name of its own and no index', () => {
     const year = (() => {
       try {
-        return dateText(date(10_000, 1, 1));
+        return STANDARD_DATE_FORMAT.write(date(10_000, 1, 1));
       } catch (e) {
         return e;
       }
@@ -248,7 +280,7 @@ describe('a value whose fields hold what the form does not write', () => {
     expect('index' in (year as object)).toBe(false);
     const magnitude = (() => {
       try {
-        return durationText(duration(LONGEST + 1n));
+        return STANDARD_DURATION_FORMAT.write(duration(LONGEST + 1n));
       } catch (e) {
         return e;
       }
@@ -279,10 +311,10 @@ describe('a value that is none of its type', () => {
     [date(2023, 2, 29), 'date.day is 29, not an integer from 1 to 28'],
     [date(2026, 4, 31), 'date.day is 31, not an integer from 1 to 30'],
     [date(2026, 1, 1.5), 'date.day is 1.5, not an integer from 1 to 31'],
-    [date(Number.NaN, 1, 1), 'date.year is NaN, not an integer from 0 to 9999'],
-    [date(2026.5, 1, 1), 'date.year is 2026.5, not an integer from 0 to 9999'],
+    [date(Number.NaN, 1, 1), 'date.year is NaN, not an integer'],
+    [date(2026.5, 1, 1), 'date.year is 2026.5, not an integer'],
   ])('refuses the date %j', (value, message) => {
-    expect(notAValue(() => dateText(value))).toBe(message);
+    expect(notAValue(() => STANDARD_DATE_FORMAT.write(value))).toBe(message);
   });
 
   it.each([
@@ -311,69 +343,77 @@ describe('a value that is none of its type', () => {
       'time.unknownOffset is set with offsetMinutes 60, where the unknown local offset is 0',
     ],
   ])('refuses the time %j', (value, message) => {
-    expect(notAValue(() => timeText(value))).toBe(message);
+    expect(notAValue(() => STANDARD_TIME_FORMAT.write(value))).toBe(message);
   });
 
   it('refuses a date-time for its date before its time', () => {
-    expect(notAValue(() => dateTimeText(dateTime(2026, 2, 30, 24, 0, 0, 0, 0)))).toBe(
-      'dateTime.day is 30, not an integer from 1 to 28',
-    );
-    expect(notAValue(() => dateTimeText(dateTime(2026, 2, 30, 12, 0, 0, 0, 0.5)))).toBe(
-      'dateTime.day is 30, not an integer from 1 to 28',
-    );
-    expect(notAValue(() => dateTimeText(dateTime(2026, 1, 1, 24, 0, 0, 0, 0)))).toBe(
-      'dateTime.hour is 24, not an integer from 0 to 23',
-    );
+    expect(
+      notAValue(() => STANDARD_DATE_TIME_FORMAT.write(dateTime(2026, 2, 30, 24, 0, 0, 0, 0))),
+    ).toBe('dateTime.day is 30, not an integer from 1 to 28');
+    expect(
+      notAValue(() => STANDARD_DATE_TIME_FORMAT.write(dateTime(2026, 2, 30, 12, 0, 0, 0, 0.5))),
+    ).toBe('dateTime.day is 30, not an integer from 1 to 28');
+    expect(
+      notAValue(() => STANDARD_DATE_TIME_FORMAT.write(dateTime(2026, 1, 1, 24, 0, 0, 0, 0))),
+    ).toBe('dateTime.hour is 24, not an integer from 0 to 23');
   });
 
   it.each([1.5, Number.NaN, Number.POSITIVE_INFINITY])(
     'refuses the period of %d months',
     (months) => {
-      expect(notAValue(() => periodText(period(months)))).toBe(
-        `period.months is ${String(months)}, not an integer from -2147483648 to 2147483647`,
+      expect(notAValue(() => STANDARD_PERIOD_FORMAT.write(period(months)))).toBe(
+        `period.months is ${String(months)}, not an integer`,
       );
     },
   );
 
   it('is a TypeError where the value is not one by its types', () => {
-    expect(() => dateText(null as unknown as PlainDate)).toThrow(
+    expect(() => STANDARD_DATE_FORMAT.write(null as unknown as PlainDate)).toThrow(
       new TypeError('date must be an object'),
     );
-    expect(() => dateText('2026-01-01' as unknown as PlainDate)).toThrow(
+    expect(() => STANDARD_DATE_FORMAT.write('2026-01-01' as unknown as PlainDate)).toThrow(
       new TypeError('date must be an object'),
     );
-    expect(() => dateText({ year: 2026, month: 1 } as unknown as PlainDate)).toThrow(
-      new TypeError('date.day must be a number'),
-    );
-    expect(() => dateText({ year: '2026', month: 1, day: 1 } as unknown as PlainDate)).toThrow(
-      new TypeError('date.year must be a number'),
-    );
-    expect(() => timeText(undefined as unknown as OffsetTime)).toThrow(
+    expect(() =>
+      STANDARD_DATE_FORMAT.write({ year: 2026, month: 1 } as unknown as PlainDate),
+    ).toThrow(new TypeError('date.day must be a number'));
+    expect(() =>
+      STANDARD_DATE_FORMAT.write({ year: '2026', month: 1, day: 1 } as unknown as PlainDate),
+    ).toThrow(new TypeError('date.year must be a number'));
+    expect(() => STANDARD_TIME_FORMAT.write(undefined as unknown as OffsetTime)).toThrow(
       new TypeError('time must be an object'),
     );
     expect(() =>
-      timeText({ hour: 1, minute: 2, second: 3, offsetMinutes: 0 } as unknown as OffsetTime),
+      STANDARD_TIME_FORMAT.write({
+        hour: 1,
+        minute: 2,
+        second: 3,
+        offsetMinutes: 0,
+      } as unknown as OffsetTime),
     ).toThrow(new TypeError('time.millisecond must be a number'));
-    expect(() => dateTimeText(null as unknown as OffsetDateTime)).toThrow(
+    expect(() => STANDARD_DATE_TIME_FORMAT.write(null as unknown as OffsetDateTime)).toThrow(
       new TypeError('dateTime must be an object'),
     );
-    expect(() => dateTimeText(date(2026, 1, 1) as unknown as OffsetDateTime)).toThrow(
-      new TypeError('dateTime.hour must be a number'),
-    );
-    expect(() => durationText(null as unknown as Duration)).toThrow(
+    expect(() =>
+      STANDARD_DATE_TIME_FORMAT.write(date(2026, 1, 1) as unknown as OffsetDateTime),
+    ).toThrow(new TypeError('dateTime.hour must be a number'));
+    expect(() => STANDARD_DURATION_FORMAT.write(null as unknown as Duration)).toThrow(
       new TypeError('duration must be an object'),
     );
-    expect(() => durationText({ nanoseconds: 1 } as unknown as Duration)).toThrow(
+    expect(() => STANDARD_DURATION_FORMAT.write({ nanoseconds: 1 } as unknown as Duration)).toThrow(
       new TypeError('duration.nanoseconds must be a bigint'),
     );
-    expect(() => periodText(null as unknown as Period)).toThrow(
+    expect(() => STANDARD_PERIOD_FORMAT.write(null as unknown as Period)).toThrow(
       new TypeError('period must be an object'),
     );
-    expect(() => periodText({ months: 1n } as unknown as Period)).toThrow(
+    expect(() => STANDARD_PERIOD_FORMAT.write({ months: 1n } as unknown as Period)).toThrow(
       new TypeError('period.months must be a number'),
     );
     expect(() =>
-      timeText({ ...time(1, 2, 3, 0, 0), unknownOffset: 'yes' } as unknown as OffsetTime),
+      STANDARD_TIME_FORMAT.write({
+        ...time(1, 2, 3, 0, 0),
+        unknownOffset: 'yes',
+      } as unknown as OffsetTime),
     ).toThrow(new TypeError('time.unknownOffset must be a boolean'));
   });
 });
@@ -397,9 +437,11 @@ describe('a value in range', () => {
       const aDate = date(year, month, day);
       const aTime = time(below(24), below(60), below(60), nano, offset);
       const aDateTime = { ...aDate, ...aTime };
-      expect(parseDate(dateText(aDate))).toEqual(aDate);
-      expect(parseTime(timeText(aTime))).toEqual(aTime);
-      expect(parseDateTime(dateTimeText(aDateTime))).toEqual(aDateTime);
+      expect(STANDARD_DATE_FORMAT.read(STANDARD_DATE_FORMAT.write(aDate))).toEqual(aDate);
+      expect(STANDARD_TIME_FORMAT.read(STANDARD_TIME_FORMAT.write(aTime))).toEqual(aTime);
+      expect(STANDARD_DATE_TIME_FORMAT.read(STANDARD_DATE_TIME_FORMAT.write(aDateTime))).toEqual(
+        aDateTime,
+      );
     }
   });
 
@@ -422,7 +464,7 @@ describe('a value in range', () => {
           nanos = below(1_000_000) * 10n ** below(10);
       }
       const value = duration(next() < 0.5 ? -nanos : nanos);
-      expect(parseDuration(durationText(value))).toEqual(value);
+      expect(STANDARD_DURATION_FORMAT.read(STANDARD_DURATION_FORMAT.write(value))).toEqual(value);
     }
   });
 
@@ -434,7 +476,7 @@ describe('a value in range', () => {
           ? Math.floor(next() * 2 ** 32) - 2 ** 31
           : (Math.floor(next() * 2_000_001) - 1_000_000) * 12 + Math.floor(next() * 2_001) - 1_000;
       const value = period(months);
-      expect(parsePeriod(periodText(value))).toEqual(value);
+      expect(STANDARD_PERIOD_FORMAT.read(STANDARD_PERIOD_FORMAT.write(value))).toEqual(value);
     }
   });
 });

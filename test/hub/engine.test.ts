@@ -84,7 +84,6 @@ interface TenthsOptions {
   readonly max?: number;
   readonly stepTenths?: number;
   readonly maxDigits?: number;
-  readonly wide?: boolean;
   readonly readRefusal?: Refuse;
   readonly writeRefusal?: Refuse;
 }
@@ -121,7 +120,7 @@ function isDigit(code: number): boolean {
  * `max_length` is of two units: the text read, and the count written out.
  */
 function tenthsFormat(options: TenthsOptions = {}) {
-  const maxLength = options.maxLength ?? (options.wide === true ? 16 : 8);
+  const maxLength = options.maxLength ?? 8;
   const minLength = options.minLength ?? 0;
   if (maxLength < 1 || maxLength > 64 || minLength < 0 || minLength > maxLength) {
     throw new ToyOptionsError('the lengths admit no text');
@@ -317,7 +316,6 @@ function tenthsOptions(options: Options = {}, caller = false): TenthsOptions {
     max: number(options, 'max'),
     stepTenths: number(options, 'step_tenths'),
     maxDigits: number(options, 'max_digits'),
-    wide: options.wide === true ? true : undefined,
     ...(caller ? { readRefusal: CALLER, writeRefusal: CALLER } : {}),
   };
   return Object.fromEntries(Object.entries(out).filter(([, held]) => held !== undefined));
@@ -331,7 +329,7 @@ function n(fields: Json): number {
 
 const TENTHS: FormatAdapter = {
   listing: {
-    options: ['max_length', 'min_length', 'max', 'step_tenths', 'max_digits', 'wide'],
+    options: ['max_length', 'min_length', 'max', 'step_tenths', 'max_digits'],
     reasons: { DIGIT: true, TRAILING: true, EMPTY: false, RANGE: true },
     constraints: ['max_length', 'min_length', 'max', 'step_tenths'],
     textConstraints: ['min_length'],
@@ -491,7 +489,6 @@ No option of this library is a writer's.
 | \`max_length\` of | Default | Ceiling |
 |---|---:|---:|
 | \`tenths\`, \`tag\` | 8 | 64 |
-| \`tenths\` with \`wide\` | 16 | 128 |
 
 A read again of \`tenths\` sets \`max_length\` to 64.
 
@@ -532,8 +529,13 @@ const TENTHS_READS: readonly Raw[] = [
   { input: '5', options: { step_tenths: 25 }, accepted: { n: 5 }, written: '5' },
   { input: '7', options: { step_tenths: 30 }, refused: { constraint: 'step_tenths' } },
   { input: '3000000000', options: { max_length: 16 }, refused: { reason: 'RANGE', index: 0 } },
-  { input: '3000000000', options: { wide: true }, refused: { reason: 'RANGE', index: 0 } },
-  { input: '123456789', options: { wide: true }, accepted: { n: 123456789 }, written: '123456789' },
+  { input: '3000000000', options: { max_length: 16 }, refused: { reason: 'RANGE', index: 0 } },
+  {
+    input: '123456789',
+    options: { max_length: 16 },
+    accepted: { n: 123456789 },
+    written: '123456789',
+  },
   { octets: '37ff', refused: { reason: 'TRAILING', index: 1 } },
   { octets: 'ff', refused: { reason: 'DIGIT', index: 0 } },
   { options: { max_length: 0 }, refused: { options: true } },
@@ -1160,9 +1162,7 @@ describe("a hub's README, read inside the entry point every test opens a hub by"
     expect(faultsOf(README.replace("## The writer's options", '## Other'))).toContain(
       "has no section The writer's options",
     );
-    expect(faultsOf(README.replace('| 16 | 128 |', '| 16 | 120 |')).join()).toContain(
-      'eight times',
-    );
+    expect(faultsOf(README.replace('| 8 | 64 |', '| 8 | 60 |')).join()).toContain('eight times');
     expect(
       faultsOf(README.replace('| `step_tenths` | `tenths` |', '| `step` | `tenths` |')),
     ).toContain("its bound of a text's exact value step is no option of tenths");
@@ -1178,6 +1178,30 @@ describe("a hub's README, read inside the entry point every test opens a hub by"
       'its capabilities have no row of count',
     );
   });
+  it('reads a figure with a unit as the hub reads it, and refuses one it refuses', () => {
+    const row = '| `tenths`, `tag` | 8 | 64 |';
+    const defaults = (readme: string) => {
+      const hub = openHub(ADAPTER, join(hubOf(readme), 'conformance', 'cases'));
+      return 'faults' in hub ? hub.faults.map((f) => f.fault) : hub.readme.lengthDefaults;
+    };
+    expect(defaults(README.replace(row, '| `tenths`, `tag` | 16 MiB | 128 MiB |'))).toEqual([
+      {
+        formats: ['tenths', 'tag'],
+        with: [],
+        default: 16 * 1024 * 1024,
+        ceiling: 128 * 1024 * 1024,
+      },
+    ]);
+    expect(defaults(README.replace(row, '| `tenths`, `tag` | 8 KiB | 64 KiB |'))).toEqual([
+      { formats: ['tenths', 'tag'], with: [], default: 8192, ceiling: 65536 },
+    ]);
+    for (const wrong of ['16 GiB', '16  MiB', '16 mib']) {
+      expect(defaults(README.replace(row, `| \`tenths\`, \`tag\` | ${wrong} | 128 MiB |`))).toEqual(
+        ['the row of the ceilings of max_length of tenths, tag has no figures'],
+      );
+    }
+  });
+
   it('faults a value refused for a constraint no write breaks', () => {
     const readme = README.replace('| `min_length` | `tag` |', '| `max` | `tenths` |');
     const hub = openHub(ADAPTER, join(hubOf(readme), 'conformance', 'cases'));

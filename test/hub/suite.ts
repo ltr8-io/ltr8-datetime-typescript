@@ -63,9 +63,8 @@ export const ANSWERS: readonly string[] = ['write_reasons', 'count'];
 export const LENGTH_CONSTRAINTS: readonly string[] = ['min_length', 'max_length', 'length'];
 
 /** The line of a hub's README that states the version its cases are written to. */
-const VERSION_LINE = /^The cases are written to version (\d+) of the case format\.$/mu;
+const VERSION_LINE = /^The cases are written to version ([1-9][0-9]*) of the case format\.$/u;
 const COMMON_BEGIN = '<!-- common: begin -->';
-const COMMON_END = '<!-- common: end -->';
 
 /** A JSON value of a case: `null` appears nowhere in a suite. */
 export type Json = string | number | boolean | readonly Json[] | { readonly [key: string]: Json };
@@ -100,6 +99,11 @@ export interface Listing {
    * another (Indexes and lengths).
    */
   readonly twoUnitLengths?: readonly string[];
+  /**
+   * The lengths this README says count the value alone. Every other length of the format counts
+   * the text, as `ltr8cases.py`'s `text_lengths` holds.
+   */
+  readonly valueLengths?: readonly string[];
   /** Whether an accepted case holds the text written for the value read. */
   readonly writes: boolean;
   /**
@@ -441,6 +445,7 @@ export interface Readme {
 const NO_LIMIT = 'No refusal of this library is a limit.';
 const NO_WRITER_REASON = "No format of this library has a writer's reason.";
 const NO_WRITER_OPTION = "No option of this library is a writer's.";
+const NO_CASE = 'no case:';
 export const LIMITS_HEADING = 'The limits';
 export const WRITER_REASONS_HEADING = "The writer's reasons";
 export const WRITER_OPTIONS_HEADING = "The writer's options";
@@ -450,19 +455,52 @@ export const UNBROKEN_HEADING = 'The constraints no write breaks';
 export const CAPABILITIES_HEADING = 'The capabilities';
 
 /**
+ * The README's reading is the hub's `conformance/tools/ltr8cases.py`'s, function by function, so
+ * that a README its checker passes is one this reader reads, and one it refuses is refused here:
+ * `figure`, `section_of`, `single_section`, `table_rows`, `names_in`, `leading_names`,
+ * `once_each`, `length_defaults`, `length_bound` and the checks of each section.
+ */
+
+/** `ltr8cases.py`'s `FIGURE`: `N` or `N,NNN`, with an optional ` KiB` or ` MiB`, and no other. */
+const FIGURE = /^([0-9]+(?:,[0-9]{3})*)(?: ([KM]iB))?$/u;
+
+/**
+ * A figure as the README writes it, as `ltr8cases.py`'s `figure` reads it: `N` or `N,NNN`, with an
+ * optional ` KiB` (1,024) or ` MiB` (1,048,576), in octets; `undefined` where it is none, or where
+ * it is past 2^53 - 1, which this host holds no integer of exactly.
+ */
+export function figure(cell: string): number | undefined {
+  const m = FIGURE.exec(cell);
+  if (m === null) return undefined;
+  const unit = m[2] === 'KiB' ? 1024 : m[2] === 'MiB' ? 1024 * 1024 : 1;
+  const n = Number((m[1] ?? '').replace(/,/gu, '')) * unit;
+  return Number.isSafeInteger(n) ? n : undefined;
+}
+
+/**
  * The version of the case format the README text states its cases are written to, or the fault
- * that refuses the suite: no line stating a version before the contract, or a version this reader
- * does not read. `undefined` text is a README that is not there.
+ * that refuses the suite: not one line stating a version before the contract, or a version this
+ * reader does not read. `undefined` text is a README that is not there.
  */
 export function versionOf(text: string | undefined): number | Fault {
   const reads = `this reader reads version ${VERSIONS.join(', ')}`;
   if (text === undefined) return { file: 'README.md', fault: `there is none, and ${reads}` };
-  const begin = text.indexOf(COMMON_BEGIN);
-  const stated = VERSION_LINE.exec(begin < 0 ? text : text.slice(0, begin));
-  if (stated === null) {
+  const lines = linesOf(text);
+  const begin = lines.indexOf(COMMON_BEGIN);
+  const stated = (begin < 0 ? lines : lines.slice(0, begin)).flatMap((line) => {
+    const m = VERSION_LINE.exec(line);
+    return m === null ? [] : [Number(m[1])];
+  });
+  if (stated.length === 0) {
     return { file: 'README.md', fault: `states no version of the case format, and ${reads}` };
   }
-  const version = Number(stated[1]);
+  if (stated.length > 1) {
+    return {
+      file: 'README.md',
+      fault: `states the version of the case format ${String(stated.length)} times, and ${reads}`,
+    };
+  }
+  const version = stated[0] ?? 0;
   return VERSIONS.includes(version)
     ? version
     : { file: 'README.md', fault: `states version ${String(version)}, and ${reads}` };
@@ -474,200 +512,311 @@ function readmeText(directory: string): string | undefined {
   return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
 }
 
-/** The README's text outside the contract's markers. */
-function outsideContract(text: string): string {
-  const begin = text.indexOf(COMMON_BEGIN);
-  const end = text.indexOf(COMMON_END);
-  return begin < 0 || end < 0 ? text : text.slice(0, begin) + text.slice(end);
-}
-
-/** The lines of the section under `## heading`, outside the contract, or `undefined`. */
-function sectionLines(text: string, heading: string): readonly string[] | undefined {
-  const outside = `\n${outsideContract(text)}`;
-  const begin = outside.indexOf(`\n## ${heading}\n`);
-  if (begin < 0) return undefined;
-  const after = outside.slice(begin + 1);
-  const end = after.search(/\n## /u);
-  return (end < 0 ? after : after.slice(0, end)).split('\n');
-}
-
-/** A table's rows: each cell its names in backquotes, or its text where it holds none. */
-export type Rows = readonly (readonly (readonly string[])[])[];
-
-/** The rows of the first table of `lines` from `from` on, or `undefined` where there is none. */
-function tableRows(
-  lines: readonly string[],
-  from = 0,
-): { readonly rows: Rows; readonly end: number } | undefined {
-  const header = lines.findIndex((line, at) => at >= from && line.startsWith('|'));
-  if (header < 0) return undefined;
-  const rows: (readonly (readonly string[])[])[] = [];
-  let at = header + 2;
-  for (; at < lines.length; at++) {
-    const line = lines[at] ?? '';
-    if (!line.startsWith('|')) break;
-    rows.push(
-      line
-        .split('|')
-        .slice(1, -1)
-        .map((cell) =>
-          cell.includes('`')
-            ? [...cell.matchAll(/`([^`]*)`/gu)].map((name) => name[1] ?? '')
-            : [cell.trim()],
-        ),
-    );
-  }
-  return { rows, end: at };
+/** The README's lines, each ended by a line feed, as `ltr8cases.py` splits them. */
+function linesOf(text: string): readonly string[] {
+  return text.replace(/\r\n/gu, '\n').split('\n');
 }
 
 /**
- * The rows of the table under `heading` in the README text, outside the contract, each row its
- * cells with their backquotes taken away, a cell of several names split into them; or none where
- * the section says `none` in place of a table. With `optional`, a README with no such section has
- * none. A README with no such section otherwise, or whose section holds neither a table nor
- * `none`, or both, or a table of no row, is the suite's fault.
+ * `section_of`: the lines of the section under the line `## heading`, the first such, to the next
+ * line that begins `## ` or the contract's first marker; `undefined` where there is none.
  */
-export function tableOf(
-  text: string,
-  heading: string,
-  none?: string,
-  optional = false,
-): Rows | Fault {
-  const lines = sectionLines(text, heading);
-  if (lines === undefined) {
-    return optional ? [] : { file: 'README.md', fault: `has no section ${heading}` };
-  }
-  const table = tableRows(lines);
-  const said = none !== undefined && lines.includes(none);
-  if (table === undefined) {
-    return said ? [] : { file: 'README.md', fault: `its section ${heading} has no table` };
-  }
-  if (said) return { file: 'README.md', fault: `its section ${heading} has a table and says none` };
-  if (table.rows.length === 0) {
-    return { file: 'README.md', fault: `its section ${heading} has a table with no row` };
-  }
-  return table.rows;
+function sectionOf(lines: readonly string[], heading: string): readonly string[] | undefined {
+  const start = lines.indexOf(`## ${heading}`);
+  if (start < 0) return undefined;
+  const after = lines.slice(start + 1);
+  const end = after.findIndex((line) => line.startsWith('## ') || line === COMMON_BEGIN);
+  return end < 0 ? after : after.slice(0, end);
 }
 
-/** The rows of a table of names and the formats of each, the first cell one name or more. */
-function ofRows(rows: Rows): readonly OfRow[] {
-  return rows.flatMap((row) => (row[0] ?? []).map((name) => ({ name, formats: row[1] ?? [] })));
+/** `single_section`: {@link sectionOf}, with a fault where the heading is given more than once. */
+function singleSection(
+  lines: readonly string[],
+  heading: string,
+  faults: string[],
+): readonly string[] | undefined {
+  const times = lines.filter((line) => line === `## ${heading}`).length;
+  if (times > 1) faults.push(`its heading ${heading} is given ${String(times)} times`);
+  return sectionOf(lines, heading);
+}
+
+/** A table's row, its cells as `ltr8cases.py`'s `table_rows` gives them, each trimmed. */
+export type Cells = readonly string[];
+
+/** The cells of a line of a table: the line trimmed, its pipes at either end taken away, split. */
+function cellsOf(line: string): Cells {
+  return line
+    .trim()
+    .replace(/^\|+/u, '')
+    .replace(/\|+$/u, '')
+    .split('|')
+    .map((cell) => cell.trim());
 }
 
 /**
- * The limits the README lists under `## The limits`: a row of the table headed `Refusal`, `Reads`,
- * `What it holds` and `Bound` for each, or none where the section says so; and the second table,
- * of each `max_length`'s default and ceiling, each eight times its default.
+ * `table_rows`: the rows of the table in `section` whose first header cell is `header`, but its
+ * rules; `undefined` where there is no such table.
+ */
+export function tableRows(
+  section: readonly string[],
+  header: string,
+): readonly Cells[] | undefined {
+  let rows: Cells[] | undefined;
+  for (const line of section) {
+    if (!line.startsWith('|')) {
+      if (rows !== undefined) break;
+      continue;
+    }
+    const cells = cellsOf(line);
+    if (rows === undefined) {
+      if (cells[0] === header) rows = [];
+    } else if (!/^[|: -]*$/u.test(line)) {
+      rows.push(cells);
+    }
+  }
+  return rows;
+}
+
+/** `names_in`: each name a cell holds in backquotes. */
+export function namesIn(cell: string | undefined): readonly string[] {
+  return [...(cell ?? '').matchAll(/`([^`]+)`/gu)].map((m) => m[1] ?? '');
+}
+
+/**
+ * `leading_names`: the name in backquotes that leads each `, `-separated item of a cell; what
+ * follows it, as `with` and an option, or a note, is no name of a format.
+ */
+export function leadingNames(cell: string | undefined): readonly string[] {
+  return (cell ?? '').split(', ').flatMap((item) => {
+    const m = /^`([^`]+)`/u.exec(item);
+    return m === null ? [] : [m[1] ?? ''];
+  });
+}
+
+/** `once_each`: a row's name given twice under `heading`, and a format twice in one row. */
+function onceEach(
+  heading: string,
+  name: string,
+  formats: readonly string[],
+  seen: Set<string>,
+  faults: string[],
+): void {
+  if (seen.has(name)) faults.push(`its ${name} has two rows under ${heading}`);
+  seen.add(name);
+  const twice = [...new Set(formats.filter((f, at) => formats.indexOf(f) !== at))].sort();
+  for (const f of twice)
+    faults.push(`its ${f} is named twice in the row of ${name} under ${heading}`);
+}
+
+/**
+ * The rows of a table of names and the formats of each, under `heading`, whose first header cell
+ * is `header`: each row's first cell one name, its second the formats, as `ltr8cases.py` reads
+ * the writer's reasons, the writer's options, the limits, the bounds of a run of digits and of a
+ * text's exact value, and the constraints no write breaks. A row of no one name, or of no format,
+ * is a fault, and so is a section that says `none` and holds a table, or that does neither.
+ */
+function ofTable(
+  lines: readonly string[],
+  heading: string,
+  header: string,
+  faults: string[],
+  how: {
+    readonly none?: string;
+    readonly optional?: boolean;
+    readonly single?: boolean;
+    readonly noEmpty?: boolean;
+    readonly cells?: number;
+    readonly row?: (cells: Cells, name: string, formats: readonly string[]) => void;
+  },
+): readonly OfRow[] {
+  const section =
+    how.single === true ? singleSection(lines, heading, faults) : sectionOf(lines, heading);
+  if (section === undefined) {
+    if (how.optional !== true) faults.push(`has no section ${heading}`);
+    return [];
+  }
+  const rows = tableRows(section, header);
+  const none = how.none;
+  if (none !== undefined && section.includes(none)) {
+    if (rows !== undefined) faults.push(`its section ${heading} says none, and lists some`);
+    return [];
+  }
+  if (rows === undefined) {
+    faults.push(`its section ${heading} has no table of ${header}`);
+    return [];
+  }
+  if (how.noEmpty === true && rows.length === 0) {
+    faults.push(`its section ${heading} has a table of no row, where none has no section`);
+  }
+  const out: OfRow[] = [];
+  const seen = new Set<string>();
+  for (const cells of rows) {
+    const names = namesIn(cells[0]);
+    if (cells.length < (how.cells ?? 2) || names.length !== 1) {
+      faults.push(`a row of ${heading}, ${cells[0] ?? ''}, names no one name or lacks a cell`);
+      continue;
+    }
+    const name = names[0] ?? '';
+    const formats = leadingNames(cells[1]);
+    if (how.single === true) onceEach(heading, name, formats, seen, faults);
+    if (formats.length === 0) faults.push(`its ${name} under ${heading} is of no format`);
+    how.row?.(cells, name, formats);
+    out.push({ name, formats });
+  }
+  return out;
+}
+
+/**
+ * `length_defaults` and `check_ceilings`: the table of `` `max_length` of ``, `Default` and
+ * `Ceiling` under `## The limits`, a row for each format, which may go on with `, with` and
+ * options: its default is then a case's only where the case sets each of them. A row of no format
+ * or of three cells, a figure that is none, a format given two rows, and a ceiling not eight times
+ * its default, are faults.
+ */
+function lengthDefaultsOf(section: readonly string[], faults: string[]): readonly LengthDefault[] {
+  const out: LengthDefault[] = [];
+  const listed = new Set<string>();
+  for (const cells of tableRows(section, '`max_length` of') ?? []) {
+    const formats = leadingNames(cells[0]);
+    if (cells.length !== 3 || formats.length === 0) {
+      faults.push(
+        `a row of the ceilings of max_length, ${cells[0] ?? ''}, names no format or figure`,
+      );
+      continue;
+    }
+    const standing = figure(cells[1] ?? '');
+    const ceiling = figure(cells[2] ?? '');
+    if (standing === undefined || ceiling === undefined) {
+      faults.push(`the row of the ceilings of max_length of ${formats.join(', ')} has no figures`);
+      continue;
+    }
+    for (const f of formats) {
+      if (listed.has(f)) faults.push(`its format ${f} has two rows of the ceilings of max_length`);
+      listed.add(f);
+    }
+    if (ceiling !== 8 * standing) {
+      faults.push(
+        `the ceiling of max_length of ${formats.join(', ')} is ${cells[2] ?? ''}, not eight ` +
+          `times its default ${cells[1] ?? ''}`,
+      );
+    }
+    const withs = (cells[0] ?? '')
+      .split(', ')
+      .filter((item) => item.startsWith('with '))
+      .flatMap((item) => namesIn(item));
+    out.push({ formats, with: withs, default: standing, ceiling });
+  }
+  return out;
+}
+
+/**
+ * The limits the README lists under `## The limits`: a row of the table headed `Refusal` for each,
+ * or none where the section says so; and the second table, of each `max_length`'s default and
+ * ceiling. Each fault is pushed to `faults`.
  */
 export function limitsOf(
-  text: string,
-):
-  | { readonly limits: readonly ListedLimit[]; readonly lengthDefaults: readonly LengthDefault[] }
-  | Fault {
-  const lines = sectionLines(text, LIMITS_HEADING);
-  if (lines === undefined) return { file: 'README.md', fault: `has no section ${LIMITS_HEADING}` };
-  const header = lines.findIndex((line) => /^\| *Refusal *\| *Reads *\|/u.test(line));
-  const none = lines.includes(NO_LIMIT);
-  if (header < 0 && !none) {
-    return { file: 'README.md', fault: `lists no limit and does not say: ${NO_LIMIT}` };
+  lines: readonly string[],
+  faults: string[],
+): { readonly limits: readonly ListedLimit[]; readonly lengthDefaults: readonly LengthDefault[] } {
+  const section = sectionOf(lines, LIMITS_HEADING);
+  if (section === undefined) {
+    faults.push(`has no section ${LIMITS_HEADING}`);
+    return { limits: [], lengthDefaults: [] };
   }
-  if (header >= 0 && none) {
-    return { file: 'README.md', fault: `lists limits and says: ${NO_LIMIT}` };
-  }
-  const limits: ListedLimit[] = [];
-  let after = 0;
-  if (header >= 0) {
-    const table = tableRows(lines, header);
-    for (const row of table?.rows ?? []) {
-      limits.push({ refusal: row[0]?.[0] ?? '', reads: row[1] ?? [] });
-    }
-    if (limits.length === 0) {
-      return { file: 'README.md', fault: 'has a table of limits with no row' };
-    }
-    after = table?.end ?? header;
-  }
-  const lengthDefaults: LengthDefault[] = [];
-  const ceilings = lines.findIndex(
-    (line, at) => at >= after && line.startsWith('| `max_length` of'),
+  const limits = ofTable(lines, LIMITS_HEADING, 'Refusal', faults, { none: NO_LIMIT }).map(
+    (row) => ({ refusal: row.name, reads: row.formats }),
   );
-  if (ceilings >= 0) {
-    for (const line of lines.slice(ceilings + 2)) {
-      if (!line.startsWith('|')) break;
-      const [first = '', standing = '', ceiling = ''] = line.split('|').slice(1, -1);
-      const [formats = '', withs = ''] = first.split(/\bwith\b/u);
-      const names = (cell: string) => [...cell.matchAll(/`([^`]*)`/gu)].map((m) => m[1] ?? '');
-      const figure = (cell: string) => Number(cell.trim().replace(/,/gu, ''));
-      const row = {
-        formats: names(formats),
-        with: names(withs),
-        default: figure(standing),
-        ceiling: figure(ceiling),
-      };
-      if (!Number.isSafeInteger(row.default) || !Number.isSafeInteger(row.ceiling)) {
-        return { file: 'README.md', fault: `a row of the ceilings of max_length is ${line}` };
-      }
-      if (row.ceiling !== 8 * row.default) {
-        return { file: 'README.md', fault: `a ceiling of max_length is not eight times ${line}` };
-      }
-      lengthDefaults.push(row);
-    }
-  }
-  return { limits, lengthDefaults };
+  return { limits, lengthDefaults: lengthDefaultsOf(section, faults) };
 }
 
 /**
  * The README of `directory`, read: its version first, and no other section where that is not one
- * this reader reads; then each section outside the contract a reader reads. Each fault found is
- * the suite's.
+ * this reader reads; then each section outside the contract a reader reads, as `ltr8cases.py`
+ * reads it. Each fault found is the suite's.
  */
 export function readReadme(directory: string): Readme | readonly Fault[] {
   const text = readmeText(directory);
   const version = versionOf(text);
   if (typeof version !== 'number') return [version];
   if (text === undefined) return [{ file: 'README.md', fault: 'there is none' }];
-  const faults: Fault[] = [];
-  const table = (heading: string, none?: string, optional = false): Rows => {
-    const read = tableOf(text, heading, none, optional);
-    if ('fault' in read) {
-      faults.push(read);
-      return [];
-    }
-    return read;
-  };
-  const limits = limitsOf(text);
-  if ('fault' in limits) faults.push(limits);
-  const digitBounds = table(DIGIT_BOUNDS_HEADING, undefined, true).map((row) => ({
-    option: row[0]?.[0] ?? '',
-    formats: row[1] ?? [],
-    reason: row[2]?.[0] ?? '',
-  }));
-  const capabilities = new Map<string, number>();
-  const section = sectionLines(text, CAPABILITIES_HEADING);
-  if (section === undefined) {
-    faults.push({ file: 'README.md', fault: `has no section ${CAPABILITIES_HEADING}` });
-  } else {
-    for (const line of section) {
-      const row = /^\| `([A-Za-z0-9_]+)` \| ([0-9,]+) \|/u.exec(line);
-      if (row !== null) capabilities.set(row[1] ?? '', Number((row[2] ?? '').replace(/,/gu, '')));
-    }
-    for (const answer of ANSWERS) {
-      if (!capabilities.has(answer)) {
-        faults.push({ file: 'README.md', fault: `its capabilities have no row of ${answer}` });
+  return readmeOf(text, version);
+}
+
+/** The README's text read, of the version `version`, or its faults. */
+export function readmeOf(text: string, version: number): Readme | readonly Fault[] {
+  const faults: string[] = [];
+  if (text.includes('\r')) {
+    faults.push('holds a carriage return, where a line ends with a line feed alone');
+  }
+  const lines = linesOf(text);
+  const { limits, lengthDefaults } = limitsOf(lines, faults);
+  const digitBounds: DigitBound[] = [];
+  ofTable(lines, DIGIT_BOUNDS_HEADING, 'Option', faults, {
+    optional: true,
+    cells: 3,
+    row: (cells, option, formats) => {
+      const reasons = namesIn(cells[2]);
+      if (reasons.length === 1) {
+        digitBounds.push({ option, formats, reason: reasons[0] ?? '' });
+      } else {
+        faults.push(`its bound of a run of digits ${option} names no one reason`);
       }
-    }
+    },
+  });
+  const writerReasons = ofTable(lines, WRITER_REASONS_HEADING, 'Reason', faults, {
+    none: NO_WRITER_REASON,
+    row: (cells, reason) => {
+      const last = cells.length > 2 ? (cells[cells.length - 1] ?? '') : '';
+      const why = last.startsWith(NO_CASE) && last.slice(NO_CASE.length).trim() !== '';
+      if (last.startsWith(NO_CASE) && !why) {
+        faults.push(`the row of the writer's reason ${reason} says no case, not why`);
+      } else if (last.startsWith('no case') && !why) {
+        faults.push(`the row of the writer's reason ${reason} does not begin ${NO_CASE}`);
+      }
+    },
+  });
+  const writerOptions = ofTable(lines, WRITER_OPTIONS_HEADING, 'Option', faults, {
+    none: NO_WRITER_OPTION,
+  });
+  const exactBounds = ofTable(lines, EXACT_BOUNDS_HEADING, 'Option', faults, {
+    optional: true,
+    single: true,
+    noEmpty: true,
+  });
+  const unbroken = ofTable(lines, UNBROKEN_HEADING, 'Constraint', faults, {
+    optional: true,
+    single: true,
+    noEmpty: true,
+    cells: 3,
+    row: (cells, constraint) => {
+      if ((cells[cells.length - 1] ?? '') === '') {
+        faults.push(`its row of ${constraint} under ${UNBROKEN_HEADING} says not why`);
+      }
+    },
+  });
+  // `check_capabilities`: each row of the section, a name in backquotes and its count.
+  const capabilities = new Map<string, number>();
+  let within = false;
+  for (const line of lines) {
+    if (line.startsWith('## ')) within = line === `## ${CAPABILITIES_HEADING}`;
+    const row = within ? /^\| `([^`]+)` \| ([0-9,]+) \|/u.exec(line) : null;
+    if (row !== null) capabilities.set(row[1] ?? '', Number((row[2] ?? '').replace(/,/gu, '')));
+  }
+  for (const answer of ANSWERS) {
+    if (!capabilities.has(answer)) faults.push(`its capabilities have no row of ${answer}`);
   }
   const readme: Readme = {
     version,
-    limits: 'fault' in limits ? [] : limits.limits,
-    lengthDefaults: 'fault' in limits ? [] : limits.lengthDefaults,
-    writerReasons: ofRows(table(WRITER_REASONS_HEADING, NO_WRITER_REASON)),
-    writerOptions: ofRows(table(WRITER_OPTIONS_HEADING, NO_WRITER_OPTION)),
+    limits,
+    lengthDefaults,
+    writerReasons,
+    writerOptions,
     digitBounds,
-    exactBounds: ofRows(table(EXACT_BOUNDS_HEADING, undefined, true)),
-    unbroken: ofRows(table(UNBROKEN_HEADING, undefined, true)),
+    exactBounds,
+    unbroken,
     capabilities,
   };
-  return faults.length > 0 ? faults : readme;
+  return faults.length > 0 ? faults.map((fault) => ({ file: 'README.md', fault })) : readme;
 }
 
 /** The formats as the reader holds cases to them: each listing with the README's tables. */
@@ -739,6 +888,8 @@ export function readmeFaults(
       const format = known(f, UNBROKEN_HEADING);
       if (format !== undefined && !format.constraints.includes(row.name)) {
         faults.push(`its constraint no write breaks ${row.name} is no constraint of ${f}`);
+      } else if (format !== undefined && !format.writes && format.writesByText !== true) {
+        faults.push(`its format ${f} writes no value, so no row of ${UNBROKEN_HEADING}`);
       }
     }
   }
@@ -756,13 +907,16 @@ export function readmeFaults(
     }
   }
   for (const row of readme.lengthDefaults) {
-    for (const f of row.formats) known(f, LIMITS_HEADING);
+    for (const f of row.formats) {
+      const format = known(f, LIMITS_HEADING);
+      if (format !== undefined && !format.constraints.includes('max_length')) {
+        faults.push(`its format ${f} has no max_length constraint, and a row of its ceiling`);
+      }
+    }
   }
   for (const [name, format] of Object.entries(formats)) {
-    const plain = readme.lengthDefaults.some(
-      (row) => row.formats.includes(name) && row.with.length === 0,
-    );
-    if (format.options.includes('max_length') && !plain) {
+    const listed = readme.lengthDefaults.some((row) => row.formats.includes(name));
+    if (format.constraints.includes('max_length') && !listed) {
       faults.push(`its ceilings of max_length have no row of ${name}`);
     }
   }
@@ -770,9 +924,9 @@ export function readmeFaults(
 }
 
 /**
- * The figure `length` holds a text of `format` to under `options`: the option as set, or the
- * README's default of `max_length`, of the row whose options the case all sets, the row of most
- * options first. `undefined` where the length is unset and has no default.
+ * `length_bound`: the figure `length` holds a text of `format` to under `options`: the option as
+ * set, or the README's default of `max_length`, of the format's one row, where the case sets each
+ * option the row names after `with`, and none of them `false`. `undefined` where it holds none.
  */
 export function lengthBound(
   readme: Readme,
@@ -780,15 +934,16 @@ export function lengthBound(
   options: Options | undefined,
   length: string,
 ): number | undefined {
-  const set = options?.[length];
-  if (typeof set === 'number') return set;
+  if (options !== undefined && length in options) {
+    const set = options[length];
+    return typeof set === 'number' && Number.isInteger(set) ? set : undefined;
+  }
   if (length !== 'max_length') return undefined;
-  const rows = readme.lengthDefaults
-    .filter(
-      (row) => row.formats.includes(format) && row.with.every((o) => options?.[o] !== undefined),
-    )
-    .sort((a, b) => b.with.length - a.with.length);
-  return rows[0]?.default;
+  // `length_bound`: the format's one row, where the case sets each option it names, not `false`.
+  const row = readme.lengthDefaults.find((r) => r.formats.includes(format));
+  if (row === undefined) return undefined;
+  const sets = (o: string) => options?.[o] !== undefined && options[o] !== false;
+  return row.with.every(sets) ? row.default : undefined;
 }
 
 /** Whether a count breaks `length`'s bound. */
@@ -2030,12 +2185,22 @@ function negative(c: HubCase): boolean {
   return c.input === undefined ? c.octets?.[0] === 0x2d : c.input.startsWith('-');
 }
 
-/** The lengths of a format that count the text, its two units' among them. */
+/**
+ * `text_lengths`: the lengths of a format that count the text, its constraints of a length that
+ * do not count the value alone; a length of two units is one.
+ */
 function textLengths(format: Format): readonly string[] {
   return LENGTH_CONSTRAINTS.filter(
     (length) =>
-      format.textConstraints?.includes(length) === true ||
-      format.twoUnitLengths?.includes(length) === true,
+      format.constraints.includes(length) && format.valueLengths?.includes(length) !== true,
+  );
+}
+
+/** Whether a constraint is on the text: one the listing says so of, or a length that counts it. */
+function onTextConstraint(format: Format, constraint: string): boolean {
+  return (
+    format.textConstraints?.includes(constraint) === true ||
+    textLengths(format).includes(constraint)
   );
 }
 
@@ -2048,7 +2213,7 @@ export function onValue(format: Format, refused: Refusal): boolean {
   const constraint = refused.constraint;
   if (constraint === undefined) return false;
   if (format.twoUnitLengths?.includes(constraint) === true) return refused.count === undefined;
-  return format.textConstraints?.includes(constraint) !== true;
+  return !onTextConstraint(format, constraint);
 }
 
 function limitFigures(hub: Hub, c: HubCase, limit: string): readonly (number | bigint)[] {
@@ -2711,8 +2876,8 @@ function judgeConstraint(hub: Hub, fa: FormatAdapter, c: HubCase, out: string[])
   if (!onValue(format, refused)) return;
   const constraint = refused.constraint ?? '';
   const onText = (option: string) =>
-    format.textConstraints?.includes(option) === true ||
-    (format.twoUnitLengths?.includes(option) === true && option !== constraint);
+    onTextConstraint(format, option) &&
+    !(format.twoUnitLengths?.includes(option) === true && option === constraint);
   const left = format.constraints.filter((option) => !onText(option));
   const again = without(c.options, left);
   const options = fa.readAgain === undefined ? again : fa.readAgain(again);

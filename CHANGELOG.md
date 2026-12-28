@@ -87,10 +87,12 @@ What changed:
 - A duration past 2^63 - 1 nanoseconds or a period past a signed 32-bit count, given to a write,
   is refused as a `SpanTextError`. 1.0.0's `parser.violation` threw a `RangeError` of it.
 - A value function that answers `null` or `undefined` is the caller's fault, a `TypeError`.
-- The hub's suite is read at its commit `53db188`, every case of its 6,815: no capability is
-  declared lacking. Eight cases of `epoch-seconds-writing` are listed as differences: the suite
-  there writes a count past the default range with no option, and the format of no option refuses
-  it for `min` or `max`, as version 3 of the suite does.
+- The hub's suite is read at its commit `fc8006c`, at version 3 of the case format, every case of
+  its 6,932: no capability is declared lacking, and no case is listed as a difference. A write is
+  held to the case's whole answer: its text, or the kind of its refusal, its reason or constraint,
+  and a length's count and bound, through the library's refusal and a caller's. Each entry point a
+  case's shape asks is asked of it, every read of every form of its text and every write, and the
+  times each is asked over the suite are held to exact figures.
 
 - `DurationConstraintError` and `PeriodConstraintError` of `MIN_LENGTH` and `MAX_LENGTH` carry
   `count`, the text's length in code points, beside `bound`: of a read, the range read; of a write,

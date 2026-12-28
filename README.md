@@ -135,8 +135,9 @@ nothing of what the format calls.
 
 Each read reads `from` to `to` of the text it is given, the whole where they are not given. An
 index is into the text given, from its start and not from `from`: UTF-16 units of a string and
-octets of a `Uint8Array`. A range that is not one of the text is a `RangeError`, and so is a `null`
-bound: only `undefined` leaves `from` or `to` unset.
+octets of a `Uint8Array`. An index is never inside a surrogate pair, unless the range a caller
+gives splits one: the unit it leaves is read as it stands. A range that is not one of the text is a
+`RangeError`, and so is a `null` bound: only `undefined` leaves `from` or `to` unset.
 
 Octets are read through the host's own accessors and by index. A `Uint8Array` is known by the
 host's own mark of one, the name the getter of `%TypedArray%.prototype[Symbol.toStringTag]` answers
@@ -260,9 +261,15 @@ unless `allowLeadingZeros` is set; `-0` is 0. Every refusal of its form is the s
 `DIGIT`, at the first character no count has there, or at the end where a digit is wanted.
 
 ```ts
-import { epochSecondsDateTime, epochSecondsFormat } from '@ltr8/datetime';
+import {
+  epochSecondsDateTime,
+  epochSecondsFormat,
+  STANDARD_DATE_TIME_FORMAT,
+  STANDARD_EPOCH_SECONDS_FORMAT,
+} from '@ltr8/datetime';
 
 const COUNT = STANDARD_EPOCH_SECONDS_FORMAT;
+const DATE_TIME = STANDARD_DATE_TIME_FORMAT;
 COUNT.read('-0'); // 0
 COUNT.read('007'); // throws DateTimeSyntaxError: reason 'DIGIT', index 1
 COUNT.readInstant('1659578233').epochNanoseconds; // 1659578233000000000n

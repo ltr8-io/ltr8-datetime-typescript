@@ -170,7 +170,8 @@
  *    name it.
  * 50. `valueTexts` names the strings of a case's value that are text a caller gave, a key of it
  *    among them, which alone a write's refusal is held not to hold; each it names must be a
- *    string or a key of the value, and the notes count the strings it sets aside.
+ *    string or a key of the value. The notes name each string it sets aside, sorted, with the
+ *    cases that hold it: the first 40, and how many more.
  *
  * The README's tables of reasons are held per format only where each names its formats in an Of
  * column; the reasons tables of ltr8-datetime, ltr8-http, ltr8-internet, ltr8-bytes, ltr8-number
@@ -3949,6 +3950,9 @@ function boundFigures(hub: Hub, c: HubCase, port: PortRefusal): ReadonlySet<stri
   return out;
 }
 
+/** How many of the strings `valueTexts` sets aside the notes name, in their order. */
+const VALUE_TEXTS_SHOWN = 40;
+
 /** Each string a value holds, its keys among them, each once. */
 function textsOf(value: Json): readonly string[] {
   const out = new Set<string>(stringsOf(value));
@@ -5735,17 +5739,28 @@ export function adapterNotes(hub: Hub): readonly string[] {
         );
       }
       if (fa.valueTexts !== undefined) {
+        // Each string set aside, by the cases that hold it, so that a wrong claim is seen.
         const valueTexts = fa.valueTexts;
-        const aside = all
-          .filter((one) => one.format === name && (one.value ?? one.accepted) !== undefined)
-          .reduce((sum, one) => {
-            const given = valueTexts(one);
-            const strings = textsOf(one.value ?? one.accepted ?? []);
-            return sum + strings.filter((text) => !given.includes(text)).length;
-          }, 0);
+        const aside = new Map<string, number>();
+        for (const one of all) {
+          if (one.format !== name || (one.value ?? one.accepted) === undefined) continue;
+          const given = valueTexts(one);
+          for (const text of textsOf(one.value ?? one.accepted ?? [])) {
+            if (!given.includes(text)) aside.set(text, (aside.get(text) ?? 0) + 1);
+          }
+        }
+        const named = [...aside.keys()].sort();
+        const shown = named.slice(0, VALUE_TEXTS_SHOWN).map((text) => {
+          const cases = aside.get(text) ?? 0;
+          return `${JSON.stringify(text)} (${String(cases)} ${cases === 1 ? 'case' : 'cases'})`;
+        });
+        const rest = named.length - shown.length;
         out.push(
-          `${of}: valueTexts sets aside ${String(aside)} strings of its cases' values, keys ` +
-            'among them, as no text a caller gave',
+          `${of}: valueTexts sets aside ${String(named.length)} strings of its cases' values, ` +
+            `keys among them, as no text a caller gave: ${shown.length === 0 ? 'none' : shown.join(', ')}` +
+            (rest > 0
+              ? `, and ${String(rest)} more, past the first ${String(VALUE_TEXTS_SHOWN)}`
+              : ''),
         );
       }
       if (format?.readsText === false) {

@@ -5035,18 +5035,55 @@ describe("each figure a refusal's message may write, which a string of the value
     // A key of the value it names is held, and a text that is no string or key of it is a fault.
     const keyed = { ...limit(), message: 'its kind is too wide' };
     expect(judged(9, keyed, digits)).toBe('');
+    // Unset, no key of the value is held, as the header states.
+    expect(judged(9, keyed)).toBe('');
     const kind = judged(9, keyed, { valueTexts: () => ['kind'] });
     expect(kind).toContain(fault());
     expect(kind).not.toContain('valueTexts states');
     expect(judged(9, named, { valueTexts: () => ['nope'] })).toContain(
       'wideFormat.write: valueTexts states "nope", no string or key of the value',
     );
-    // The notes count what it sets aside: the key digits of the five values wide reads and the
-    // nine it writes, and the key kind of wides.9 and its name.
-    expect(adapterNotes(opened(9, named, digits))).toContain(
-      "wide: valueTexts sets aside 16 strings of its cases' values, keys among them, as no text " +
-        'a caller gave',
-    );
+    // The notes name each string set aside, with the cases that hold it: the key digits of the
+    // five values wide reads and the nine it writes, and the key kind of wides.9 and its name.
+    const asideOf = (more: Partial<FormatAdapter>) =>
+      adapterNotes(opened(9, named, more)).filter((n) => n.includes('valueTexts'));
+    const head = 'wide: valueTexts sets aside';
+    const tail = "strings of its cases' values, keys among them, as no text a caller gave:";
+    expect(asideOf(digits)).toEqual([
+      `${head} 3 ${tail} "digits" (14 cases), "kind" (1 case), "name" (1 case)`,
+    ]);
+    // A claim that no string is a caller's shows every string of the value.
+    expect(asideOf({ valueTexts: () => [] })).toEqual([
+      `${head} 14 ${tail} "100" (2 cases), "${DIGITS_66}" (2 cases), "12" (1 case), ` +
+        '"4242" (1 case), "4321" (1 case), "5151" (1 case), "777" (1 case), "800" (1 case), ' +
+        '"99000" (1 case), "999" (1 case), "9999999000" (2 cases), "digits" (14 cases), ' +
+        '"kind" (1 case), "name" (1 case)',
+    ]);
+  });
+
+  it('names the first 40 strings valueTexts sets aside, and how many more', () => {
+    const many = Array.from({ length: 45 }, (_, k) => String(1000 + k));
+    const root = hubOf(README, {
+      ...FAMILIES,
+      many: family(
+        'many',
+        'wide',
+        many.map((digits) => ({ value: { digits }, written: digits })),
+      ),
+    });
+    const adapter: Adapter = {
+      ...ADAPTER,
+      formats: { ...ADAPTER.formats, wide: { ...WIDE, valueTexts: () => [] } },
+    };
+    const hub = openHub(adapter, join(root, 'conformance', 'cases'));
+    if ('faults' in hub) throw new Error(hub.faults.map((f) => f.fault).join('; '));
+    const note = adapterNotes(hub).find((n) => n.includes('valueTexts')) ?? '';
+    // Wide's own values hold four strings and the key digits; the 45 add one each.
+    expect(note).toContain("wide: valueTexts sets aside 50 strings of its cases' values");
+    expect(note).toContain('"1000" (1 case), ');
+    expect(note).not.toContain('"digits"');
+    expect(note.endsWith(', and 10 more, past the first 40')).toBe(true);
+    expect(note.match(/\(\d+ cases?\)/gu)?.length).toBe(40);
   });
 
   it('sets aside a figure held past what a number holds exactly, as its decimal text', () => {

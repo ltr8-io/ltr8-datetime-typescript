@@ -73,6 +73,7 @@ const DURATIONS: readonly (readonly [bigint, string])[] = [
   [500_000_000n, 'PT0.5S'],
   [-1_500_000_000n, '-PT1.5S'],
   [1n, 'PT0.000000001S'],
+  [-1n, '-PT0.000000001S'],
   [-10n, '-PT0.00000001S'],
   [10_120_000_000n, 'PT10.12S'],
   [100n * NANOS_PER_HOUR + 1n, 'PT100H0.000000001S'],

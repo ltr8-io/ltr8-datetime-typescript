@@ -4,6 +4,7 @@ import {
   STANDARD_DATE_FORMAT,
   STANDARD_DATE_TIME_FORMAT,
   STANDARD_DURATION_FORMAT,
+  STANDARD_EPOCH_SECONDS_FORMAT,
   STANDARD_PERIOD_FORMAT,
   STANDARD_TIME_FORMAT,
 } from '../src/index.js';
@@ -22,6 +23,7 @@ const FORMATS: readonly (readonly [string, object, string, string])[] = [
   ['date-time', STANDARD_DATE_TIME_FORMAT, '2020-01-01T10:15:30Z', '2021-03-04T11:16:31Z'],
   ['duration', STANDARD_DURATION_FORMAT, 'PT5S', 'PT6S'],
   ['period', STANDARD_PERIOD_FORMAT, 'P1Y', 'P2Y'],
+  ['count of seconds', STANDARD_EPOCH_SECONDS_FORMAT, '1700000000', '1600000000'],
 ];
 
 /** Every read and check of a format that takes a text, each asked of the whole text. */

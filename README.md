@@ -6,9 +6,9 @@ Appendix A as [XML Schema 1.1 Part 2](https://www.w3.org/TR/xmlschema11-2/) cuts
 duration.
 
 What it reads is short text: a date, `2026-01-31`; a time of day with its offset, `10:15:30Z`;
-the two joined as a date-time, `2026-01-31T10:15:30+05:30`; and a span, `PT1H30M` or `P1Y6M`. A
-duration is a number of seconds and a period a number of months, because a month has no fixed
-number of seconds.
+the two joined as a date-time, `2026-01-31T10:15:30+05:30`; a span, `PT1H30M` or `P1Y6M`; and a
+count of seconds from the epoch, `1659578233`. A duration is a number of seconds and a period a
+number of months, because a month has no fixed number of seconds.
 
 It is the TypeScript port of the ltr8-datetime project, one library in several languages, whose
 hub is [ltr8-io/ltr8-datetime](https://github.com/ltr8-io/ltr8-datetime). The documentation of the
@@ -30,6 +30,7 @@ import {
   STANDARD_DATE_FORMAT,
   STANDARD_DATE_TIME_FORMAT,
   STANDARD_DURATION_FORMAT,
+  STANDARD_EPOCH_SECONDS_FORMAT,
   STANDARD_PERIOD_FORMAT,
   STANDARD_TIME_FORMAT,
   timeFormat,
@@ -51,19 +52,21 @@ DATE_TIME.writeInstant(dateTimeInstant(at)); // '2026-01-31T04:45:30.5Z'
 STANDARD_DURATION_FORMAT.read('PT1H30M'); // { nanoseconds: 5400000000000n }
 STANDARD_DURATION_FORMAT.write(STANDARD_DURATION_FORMAT.read('P1DT90M')); // 'PT25H30M'
 STANDARD_PERIOD_FORMAT.read('P1Y6M'); // { months: 18 }
+STANDARD_EPOCH_SECONDS_FORMAT.read('1659578233'); // 1659578233
 ```
 
-Each of the five types is read and written by a format: `STANDARD_DATE_FORMAT` and its like are
+Each of the six is read and written by a format: `STANDARD_DATE_FORMAT` and its like are
 the formats of no option, and `dateFormat(options)` and its like make another. A read takes a
 string, or the octets of one as a `Uint8Array`.
 
-| Type        | Value            | What it holds                                                      | Its format                                    |
-| ----------- | ---------------- | ------------------------------------------------------------------ | --------------------------------------------- |
-| a date      | `PlainDate`      | year, month, day                                                   | `STANDARD_DATE_FORMAT`, `dateFormat`          |
-| a time      | `OffsetTime`     | hour to nanosecond, and the offset in minutes                      | `STANDARD_TIME_FORMAT`, `timeFormat`          |
-| a date-time | `OffsetDateTime` | a date and a time                                                  | `STANDARD_DATE_TIME_FORMAT`, `dateTimeFormat` |
-| a duration  | `Duration`       | a signed count of nanoseconds, a `bigint`: an exact length of time | `STANDARD_DURATION_FORMAT`, `durationFormat`  |
-| a period    | `Period`         | a signed count of months, which have no fixed length               | `STANDARD_PERIOD_FORMAT`, `periodFormat`      |
+| Type               | Value            | What it holds                                                      | Its format                                            |
+| ------------------ | ---------------- | ------------------------------------------------------------------ | ----------------------------------------------------- |
+| a date             | `PlainDate`      | year, month, day                                                   | `STANDARD_DATE_FORMAT`, `dateFormat`                  |
+| a time             | `OffsetTime`     | hour to nanosecond, and the offset in minutes                      | `STANDARD_TIME_FORMAT`, `timeFormat`                  |
+| a date-time        | `OffsetDateTime` | a date and a time                                                  | `STANDARD_DATE_TIME_FORMAT`, `dateTimeFormat`         |
+| a duration         | `Duration`       | a signed count of nanoseconds, a `bigint`: an exact length of time | `STANDARD_DURATION_FORMAT`, `durationFormat`          |
+| a period           | `Period`         | a signed count of months, which have no fixed length               | `STANDARD_PERIOD_FORMAT`, `periodFormat`              |
+| a count of seconds | `number`         | seconds from 1970-01-01T00:00:00Z, leap seconds not counted        | `STANDARD_EPOCH_SECONDS_FORMAT`, `epochSecondsFormat` |
 
 A value is frozen plain data. A time keeps its offset as it is written. An offset of zero is the
 unknown local offset, `unknownOffset: true`, or a known 0, as the reading of `Z` says, an option
@@ -105,15 +108,17 @@ and each of its functions may be taken from it and called apart: `const read = f
 read bound to the format. `format.options` answers the options in force, frozen: a default
 included, a bound absent where none was given, and no refusal.
 
-| Option                                       | Of                              | What it holds                                                           | Where unset          |
-| -------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------- | -------------------- |
-| `min`, `exclusiveMin`, `max`, `exclusiveMax` | every format                    | a bound, a value of the type, read or made by the caller                | none                 |
-| `fractionDigits`                             | a time, a date-time, a duration | the most digits of a second's fraction, 0 to 9                          | none                 |
-| `multipleOf`                                 | a duration, a period            | a step, of which every value is a whole multiple                        | none                 |
-| `minLength`, `maxLength`                     | a duration, a period            | the bounds of the text's length (How long a text may be)                | 0, and 64            |
-| `zReading`                                   | a time, a date-time             | the reading of `Z`, `'rfc9557'` or `'rfc3339'`                          | `'rfc9557'`          |
-| `zeroOffset`                                 | a date-time                     | the offset of zero an instant is written with, `'unknown'` or `'known'` | `'unknown'`          |
-| `readRefusal`, `writeRefusal`                | every format                    | what a refused read or write throws (A caller's refusal)                | the library's errors |
+| Option                                       | Of                              | What it holds                                                                    | Where unset                                                   |
+| -------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `min`, `exclusiveMin`, `max`, `exclusiveMax` | every format                    | a bound, a value of the type, read or made by the caller; of a count, an integer | none; of a count, the years 0000 to 9999 (A count of seconds) |
+| `fractionDigits`                             | a time, a date-time, a duration | the most digits of a second's fraction, 0 to 9                                   | none                                                          |
+| `multipleOf`                                 | a duration, a period            | a step, of which every value is a whole multiple                                 | none                                                          |
+| `minLength`, `maxLength`                     | a duration, a period, a count   | the bounds of the text's length (How long a text may be)                         | 0, and 64                                                     |
+| `allowLeadingZeros`                          | a count                         | whether a count may be led by zeros, `007`                                       | `false`                                                       |
+| `maxDigits`                                  | a count                         | the most digits a count's text may have, 1 to 512                                | none                                                          |
+| `zReading`                                   | a time, a date-time             | the reading of `Z`, `'rfc9557'` or `'rfc3339'`                                   | `'rfc9557'`                                                   |
+| `zeroOffset`                                 | a date-time                     | the offset of zero an instant is written with, `'unknown'` or `'known'`          | `'unknown'`                                                   |
+| `readRefusal`, `writeRefusal`                | every format                    | what a refused read or write throws (A caller's refusal)                         | the library's errors                                          |
 
 An option out of its range, or two that admit no value together, is refused where the format is
 made, with a `RangeError`, and an option of the wrong type with a `TypeError`; never at a read.
@@ -145,16 +150,16 @@ read through the host's getters, and no `subarray`, spread, `Symbol.species`, ow
 iterator of the caller's is reached. A view of no octets, over a detached buffer, or out of its
 buffer's bounds is zero octets, and is refused as the empty text is; no check throws for it.
 
-| Read                                                 | Answers                                               |
-| ---------------------------------------------------- | ----------------------------------------------------- |
-| `read(text, from?, to?)`                             | the value                                             |
-| `readValue(text, value, from?, to?)`                 | what the caller's function `value` makes of the parts |
-| `readString(text, from?, to?)`                       | the text as it was given, judged as `read` judges it  |
-| `readInstant(text, from?, to?)`, of a date-time      | its instant, an `EpochInstant`                        |
-| `readNanoseconds(text, from?, to?)`, of a duration   | its count of nanoseconds, a `bigint`                  |
-| `readMonths(text, from?, to?)`, of a period          | its count of months, a `number`                       |
-| `tryRead`, `tryReadValue`, `tryReadString` and so on | the same, or `undefined` where the read would refuse  |
-| `isValid(text, from?, to?)`                          | whether the read would answer                         |
+| Read                                                       | Answers                                               |
+| ---------------------------------------------------------- | ----------------------------------------------------- |
+| `read(text, from?, to?)`                                   | the value                                             |
+| `readValue(text, value, from?, to?)`                       | what the caller's function `value` makes of the parts |
+| `readString(text, from?, to?)`                             | the text as it was given, judged as `read` judges it  |
+| `readInstant(text, from?, to?)`, of a date-time or a count | its instant, an `EpochInstant`                        |
+| `readNanoseconds(text, from?, to?)`, of a duration         | its count of nanoseconds, a `bigint`                  |
+| `readMonths(text, from?, to?)`, of a period                | its count of months, a `number`                       |
+| `tryRead`, `tryReadValue`, `tryReadString` and so on       | the same, or `undefined` where the read would refuse  |
+| `isValid(text, from?, to?)`                                | whether the read would answer                         |
 
 The reads of one format agree: each reads a text exactly where `read` does and refuses it for the
 same reason at the same index. A quiet read and `isValid` make no error, and answer `undefined` and
@@ -163,7 +168,8 @@ same reason at the same index. A quiet read and `isValid` make no error, and ans
 `readValue` hands `value` the parts, after the whole text is judged and never for a text refused:
 a date's `(year, month, day)`; a time's
 `(hour, minute, second, nanoOfSecond, offsetMinutes, unknownOffset)`; a date-time's the date's
-then the time's; a duration's `(nanoseconds)`, a `bigint`; and a period's `(months)`. A value
+then the time's; a duration's `(nanoseconds)`, a `bigint`; a period's `(months)`; and a count's
+`(seconds)`. A value
 function that answers `null` or `undefined` is the caller's fault, and throws a `TypeError`.
 
 ```ts
@@ -176,7 +182,7 @@ DATE_TIME.readValue('{"at":"2026-01-31T10:15:30Z"}', (y, m, d, h) => `${y}/${m}/
 | `write(value)`                                                           | the value's text                                     |
 | `writeParts(...parts)`                                                   | the text of the value of the parts `readValue` hands |
 | `writeString(text)`                                                      | `text` itself, where `readString` reads it           |
-| `writeInstant(instant)`, of a date-time                                  | the instant's text at UTC                            |
+| `writeInstant(instant)`, of a date-time or a count                       | the instant's text: at UTC, or its whole seconds     |
 | `isWritable`, `isWritableParts`, `isWritableString`, `isWritableInstant` | whether the write would answer                       |
 
 A write answers a `string`, which the caller appends where it will; a refused write throws and
@@ -220,6 +226,7 @@ number in it takes any count of leading zeros:
 | ------------ | ------- | ------- | ---------------------------------------- |
 | A duration   | 64      | 512     | code points of the text as it is written |
 | A period     | 64      | 512     | code points of the text as it is written |
+| A count      | 64      | 512     | code points of the text as it is written |
 
 The bounds are this library's and no standard's. A code point counts one however many UTF-16 units
 or octets it takes, and so does a lone surrogate, and each maximal subpart of a `Uint8Array` that is
@@ -236,13 +243,64 @@ durationFormat({ maxLength: 256 }).read(long); // { nanoseconds: 5000000000n }
 A text longer than the greatest bound is for a reader of one's own.
 
 A text past the bound is refused before any of it is read, so it may be a span or not. It is refused
-for the constraint `MAX_LENGTH`: a `DurationConstraintError` or a `PeriodConstraintError`, whose
+for the constraint `MAX_LENGTH`: a `DurationConstraintError`, a `PeriodConstraintError` or an
+`EpochSecondsConstraintError`, whose
 `bound` is the `maxLength` it was held to, whose `count` is the text's length in code points, and
 whose message says `the text is longer than maxLength, 64 code points`. `minLength`, 0 where unset,
 refuses a shorter text as `MIN_LENGTH`, its `bound` the `minLength`. No other constraint error has a
 `bound` or a `count`. A text written is held to the same bounds, and a value whose text is past them
 is refused to write, its `count` the length of the text the write would have answered. The `count`
 is the figure a caller's `length` refusal is handed.
+
+### A count of seconds
+
+`epochSecondsFormat` reads a count of seconds from 1970-01-01T00:00:00Z, leap seconds not counted:
+POSIX's Seconds Since the Epoch, a negative count read as RFC 9651 section 3.3.7 reads one. Its text
+is an optional `-` and ASCII digits, with no `+`, no fraction and no exponent, and no leading zero
+unless `allowLeadingZeros` is set; `-0` is 0. Every refusal of its form is the syntax reason
+`DIGIT`, at the first character no count has there, or at the end where a digit is wanted.
+
+```ts
+import {
+  epochSecondsDateTime,
+  epochSecondsFormat,
+  STANDARD_DATE_TIME_FORMAT,
+  STANDARD_EPOCH_SECONDS_FORMAT,
+} from '@ltr8/datetime';
+
+const COUNT = STANDARD_EPOCH_SECONDS_FORMAT;
+const DATE_TIME = STANDARD_DATE_TIME_FORMAT;
+COUNT.read('-0'); // 0
+COUNT.read('007'); // throws DateTimeSyntaxError: reason 'DIGIT', index 1
+COUNT.readInstant('1659578233').epochNanoseconds; // 1659578233000000000n
+COUNT.read('253402300800'); // throws EpochSecondsConstraintError: constraint 'MAX'
+COUNT.writeInstant({ epochNanoseconds: 1n }); // throws EpochSecondsTextError: 'FRACTION'
+DATE_TIME.write(COUNT.readValue('0', epochSecondsDateTime)); // '1970-01-01T00:00:00Z'
+
+// RFC 9651's Date, its '@' taken off by the caller:
+const sfDate = epochSecondsFormat({
+  allowLeadingZeros: true,
+  maxDigits: 15,
+  min: -999_999_999_999_999,
+  max: 999_999_999_999_999,
+});
+sfDate.read('0001659578233'); // 1659578233
+sfDate.read('1000000000000000'); // throws DateTimeSyntaxError: reason 'DIGIT', index 15
+```
+
+Where no bound of a side is set, the bound of that side is the years 0000 to 9999 of the other
+formats: `min` -62167219200 and `max` 253402300799, which `format.options` holds. A bound given
+replaces its side's default, and may reach ±999,999,999,999,999, RFC 9651's widest Integer; one
+past that makes no format, nor does one the other side's bound, set or by default, leaves no count
+beside. The count is a `number`, which holds every count a format admits exactly.
+
+`maxDigits` counts every digit as written, leading zeros among them, and not the sign, as RFC 9651
+section 4.2.4 counts an Integer's. A digit past it is refused for `DIGIT` at its place, as the form
+is read: before the bounds, and after the lengths. A write writes no leading zero, so under
+`allowLeadingZeros` a `minLength` that a text read reaches by its zeros alone refuses the write of
+its count. A write of an instant with a fraction of a second is refused for `FRACTION`, before any
+option, and not cut. `epochSecondsDateTime(seconds)` is the date-time of a count at UTC, of the
+unknown offset, a value function `readValue` may be given.
 
 ### A caller's refusal
 
@@ -258,9 +316,10 @@ narrower parameter, a `string` where it reads no octets.
 | `syntax`                         | every read; `writeString`                 | the reason and the index                                                          |
 | `bound`                          | every read and write                      | the constraint, `MIN` and its like or `MULTIPLE_OF`, and its bound                |
 | `fractionDigits`                 | a time, a date-time, a duration           | the `fractionDigits` in force                                                     |
-| `length`                         | a duration, a period                      | the constraint, the text's count of code points, and the bound                    |
+| `length`                         | a duration, a period, a count             | the constraint, the text's count of code points, and the bound                    |
+| `maxDigits`                      | a count                                   | the `maxDigits` in force, and the index of the first digit past it                |
 | `limit`                          | a time, a date-time, a duration, a period | the limit, its figure, and its index                                              |
-| `unwritable`, of a write refusal | a date, a date-time, a duration, a period | the format and the reason alone: `YEAR`, `MAGNITUDE`, `MONTHS_RANGE`              |
+| `unwritable`, of a write refusal | every format but a time                   | the format and the reason alone: `YEAR`, `MAGNITUDE`, `MONTHS_RANGE`, `FRACTION`  |
 
 A read's refusal is handed the very text the read was given, and its range. A write's is handed the
 text the write would answer, never the value: `bound` and `fractionDigits` the text the value is
@@ -270,14 +329,21 @@ What a method answers, the read or write throws.
 ### The figures
 
 A figure is a `number` where every value it can take is a safe integer, and a `bigint` only where
-one can pass 2^53 - 1:
+one can pass 2^53 - 1. The one `number` that can pass it is an instant's `epochMilliseconds`: exact
+within ±(2^53 - 1) milliseconds, which holds the instant of every date-time, and the nearest
+`number` past them, which only `readInstant` of a count of seconds past ±9,007,199,254,740 reaches,
+under bounds set so wide. `readInstant('999999999999999')` of such a format answers
+`epochMilliseconds` 999999999999998976, and `epochNanoseconds`, the exact figure,
+999999999999999000000000n.
 
 | Figure                                                                                                      | Type     |
 | ----------------------------------------------------------------------------------------------------------- | -------- |
 | a duration's `nanoseconds`, which `readNanoseconds` answers and `writeParts` and a `DurationValue` take     | `bigint` |
 | an instant's `epochNanoseconds`, which `readInstant` answers and `writeInstant` takes                       | `bigint` |
 | a `SpanLimitError`'s `bound`, and the one a span's `limit` refusal is handed: `2n ** 63n - 1n` and the rest | `bigint` |
-| a date's and a time's fields, `nanoOfSecond`, `offsetMinutes`, a period's `months`, `epochMilliseconds`     | `number` |
+| a date's and a time's fields, `nanoOfSecond`, `offsetMinutes`, a period's `months`                          | `number` |
+| an instant's `epochMilliseconds`, exact within ±(2^53 - 1) and the nearest `number` past them               | `number` |
+| a count of seconds, its bounds and `maxDigits`, which no count a format admits takes past 2^53 - 1          | `number` |
 | an index, `from` and `to`, `minLength`, `maxLength`, a length's count and bound, `fractionDigits`           | `number` |
 | a `DateTimeLimitError`'s `bound`, 9                                                                         | `number` |
 
@@ -290,12 +356,12 @@ The strict form and nothing wider: a date-time has a `T` and an offset, a field 
 and a day is one its month has in its year. Second `60`, a leap second, which RFC 3339 admits and no
 value here holds, is refused as syntax.
 
-| Error                                                             | When                                                        | Carries                    |
-| ----------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------- |
-| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`    | the text is not of the form                                 | `reason`, `index`          |
-| `DateConstraintError` and one for each other type, a `RangeError` | an option refuses the value, or the length of a span's text | `constraint`, `bound?`     |
-| `DateTimeLimitError`, `SpanLimitError`, each a `RangeError`       | the text is of the form and past a limit no option moves    | `limit`, `bound`, `index?` |
-| `DateTimeTextError`, `SpanTextError`, each a `RangeError`         | a value or its parts have no text, as year 10000            | `reason`                   |
+| Error                                                                              | When                                                     | Carries                          |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------- |
+| `DateTimeSyntaxError`, `SpanSyntaxError`, each a `SyntaxError`                     | the text is not of the form                              | `reason`, `index`                |
+| `DateConstraintError` and one for each other type, a `RangeError`                  | an option refuses the value, or the length of a text     | `constraint`, `bound?`, `count?` |
+| `DateTimeLimitError`, `SpanLimitError`, each a `RangeError`                        | the text is of the form and past a limit no option moves | `limit`, `bound`, `index?`       |
+| `DateTimeTextError`, `SpanTextError`, `EpochSecondsTextError`, each a `RangeError` | a value or its parts have no text, as year 10000         | `reason`                         |
 
 A limit is the library's own, and the same in every port. Its receiver stores the value another way,
 or reads it with another reader:
@@ -311,12 +377,14 @@ A span's `bound` is a `bigint`, since a magnitude's figure is past 2^53 - 1, and
 1.0.0 had them. A date meets no limit.
 
 `DateTimeParserError` is the union of every error the library's read refusal of a date, a time or a
-date-time answers: `DateTimeSyntaxError`, `DateConstraintError`, `TimeConstraintError`,
-`DateTimeConstraintError` and `DateTimeLimitError`. `SpanParserError` is that of a duration or a
+date-time, or a count of seconds, answers: `DateTimeSyntaxError`, `DateConstraintError`,
+`TimeConstraintError`, `DateTimeConstraintError`, `EpochSecondsConstraintError` and
+`DateTimeLimitError`. `SpanParserError` is that of a duration or a
 period: `SpanSyntaxError`, `DurationConstraintError`, `PeriodConstraintError` and `SpanLimitError`.
 `isDateTimeParserError(e)` and `isSpanParserError(e)` stand for catching either whole, and
 `instanceof` tells its kinds apart. A write refused by the options throws the same errors as a read;
-a value the form cannot spell, a `DateTimeTextError` or a `SpanTextError`, is neither.
+a value the form cannot spell, a `DateTimeTextError`, a `SpanTextError` or an
+`EpochSecondsTextError`, is neither. A count of seconds meets no limit.
 
 A minor version may add a reason, a constraint, a limit or a kind of refusal; a caller that matches
 every reason, every constraint, every limit or every kind keeps a default case.

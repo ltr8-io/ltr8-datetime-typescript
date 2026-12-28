@@ -1,7 +1,8 @@
 /**
  * The dates and times of RFC 3339, and the durations of its Appendix A: a date, a time of day
  * with its offset, a date-time, and a span cut in two as XML Schema 1.1 cuts it, a duration that
- * is an exact length of time and a period that is a number of calendar months.
+ * is an exact length of time and a period that is a number of calendar months; and a count of
+ * seconds from the epoch, as POSIX counts them and RFC 9651's Date writes one.
  *
  * Each is read from its text, a string or the octets of one, whole or a range of it, and written
  * back to it, by a format made of one set of options, by the strict form and nothing wider. A
@@ -114,6 +115,23 @@ export {
   type ResolvedPeriodFormatOptions,
 } from './periodFormat.js';
 
+// A count of seconds from the epoch.
+export {
+  EPOCH_SECONDS_READ_REFUSAL,
+  EPOCH_SECONDS_WRITE_REFUSAL,
+  epochSecondsDateTime,
+  epochSecondsFormat,
+  epochSecondsOptionViolations,
+  STANDARD_EPOCH_SECONDS_FORMAT,
+  type EpochSecondsBoundConstraint,
+  type EpochSecondsFormat,
+  type EpochSecondsFormatOptions,
+  type EpochSecondsReadRefusal,
+  type EpochSecondsValue,
+  type EpochSecondsWriteRefusal,
+  type ResolvedEpochSecondsFormatOptions,
+} from './epochSecondsFormat.js';
+
 // Options no format can be made with, and the lengths of a span's text.
 export { type LengthConstraint, type LengthOptions } from './length.js';
 export { type OptionRule, type OptionViolation } from './options.js';
@@ -127,6 +145,8 @@ export {
   DateTimeSyntaxError,
   DateTimeTextError,
   DurationConstraintError,
+  EpochSecondsConstraintError,
+  EpochSecondsTextError,
   isDateTimeParserError,
   isSpanParserError,
   PeriodConstraintError,
@@ -141,6 +161,8 @@ export {
   type DateTimeSyntaxReason,
   type DateTimeTextReason,
   type DurationConstraint,
+  type EpochSecondsConstraint,
+  type EpochSecondsTextReason,
   type PeriodConstraint,
   type SpanLimit,
   type SpanParserError,

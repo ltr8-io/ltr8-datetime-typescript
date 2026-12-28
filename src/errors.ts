@@ -162,6 +162,19 @@ export type PeriodConstraint =
   LengthConstraint | 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX' | 'MULTIPLE_OF';
 
 /**
+ * The option of a format of a count of seconds that refused a text or a count, in the order a
+ * format judges them: `MIN_LENGTH` and `MAX_LENGTH`, as {@link DurationConstraint} has them, each
+ * whatever the text; then the four bounds, which compare the count. `MIN` is -62167219200,
+ * 0000-01-01T00:00:00Z, where neither `min` nor `exclusiveMin` is set, and `MAX` 253402300799,
+ * 9999-12-31T23:59:59Z, where neither `max` nor `exclusiveMax` is.
+ *
+ * A minor version may add a constraint, or a kind of refusal; a caller that matches every
+ * constraint keeps a default case.
+ */
+export type EpochSecondsConstraint =
+  LengthConstraint | 'MIN' | 'EXCLUSIVE_MIN' | 'MAX' | 'EXCLUSIVE_MAX';
+
+/**
  * What keeps a date or a date-time from having a text, where it holds what the form does not
  * write: a format's write refusal is handed it by `unwritable`.
  *
@@ -184,6 +197,18 @@ export type DateTimeTextReason = 'YEAR';
  *   which no text reads to.
  */
 export type SpanTextReason = 'MAGNITUDE' | 'MONTHS_RANGE';
+
+/**
+ * What keeps an instant from having a text as a count of seconds: a format's write refusal is
+ * handed it by `unwritable`.
+ *
+ * - `FRACTION`: an instant with a fraction of a second, which a count of whole seconds does not
+ *   spell: it is refused, and not cut to one.
+ *
+ * Every integer count has a text. A minor version may add a reason; a caller that matches every
+ * reason keeps a default case.
+ */
+export type EpochSecondsTextReason = 'FRACTION';
 
 /**
  * Thrown when text is not a date, a time or a date-time of RFC 3339's form, or names one no
@@ -402,6 +427,25 @@ export class SpanTextError extends RangeError {
 }
 
 /**
+ * Thrown by the library's write refusal of a count of seconds, `EPOCH_SECONDS_WRITE_REFUSAL`, when
+ * an instant holds what a count does not write, a fraction of a second: it is refused, and not cut.
+ * {@link reason} says why. It is the count's own, apart from {@link DateTimeTextError}, so that a
+ * caller of RFC 3339's forms matches no reason its writes cannot give. A value has no position, so
+ * there is no index. The message says the reason too, holds nothing of the value, and may change.
+ */
+export class EpochSecondsTextError extends RangeError {
+  override readonly name = 'EpochSecondsTextError';
+
+  /** What a count does not write. */
+  readonly reason: EpochSecondsTextReason;
+
+  constructor(reason: EpochSecondsTextReason) {
+    super('the value has no text as a count of seconds: it has a fraction of a second');
+    this.reason = reason;
+  }
+}
+
+/**
  * Thrown by the library's refusals of a date format when the text is a date, or the value is one,
  * and the format's options refuse it: another type than {@link DateTimeSyntaxError}, so that text
  * not of the form and a date outside the options are told apart. {@link constraint} names the
@@ -531,16 +575,57 @@ export class PeriodConstraintError extends RangeError {
 }
 
 /**
- * Every refusal the library's read refusals of a date, a time and a date-time answer: its syntax,
- * constraint and limit errors, and no other. {@link isDateTimeParserError} stands for catching them
- * all, and `instanceof` tells them apart. A minor version may add a kind, so a caller that matches
- * every kind keeps a default case. {@link DateTimeTextError}, a writer's, is none of them.
+ * Thrown by the library's refusals of a format of a count of seconds when its options, `maxLength`
+ * and the default bounds among them, refuse a text for its length, or refuse the count: another
+ * type than {@link DateTimeSyntaxError}, so that text not of the form and a count outside the
+ * options are told apart. The message states the option and its value, the format's own, and
+ * nothing of the text or the count; it is for reading and may change.
+ */
+export class EpochSecondsConstraintError extends RangeError {
+  override readonly name = 'EpochSecondsConstraintError';
+
+  /** The option that refused the text or the count. */
+  readonly constraint: EpochSecondsConstraint;
+
+  /**
+   * The length the text was held to, in code points: the `minLength` of `MIN_LENGTH` or the
+   * `maxLength` of `MAX_LENGTH`. Absent for every other constraint.
+   */
+  declare readonly bound?: number;
+
+  /**
+   * The length of the text refused, in code points, for `MIN_LENGTH` and `MAX_LENGTH`: of a read,
+   * the range read; of a write, the text the write would have answered. It is the `count` a
+   * caller's `length` refusal is handed. Absent for every other constraint. The message states the
+   * bound and not the count.
+   */
+  declare readonly count?: number;
+
+  constructor(constraint: EpochSecondsConstraint, message: string, bound?: number, count?: number) {
+    super(message);
+    this.constraint = constraint;
+    if (bound !== undefined) {
+      this.bound = bound;
+    }
+    if (count !== undefined) {
+      this.count = count;
+    }
+  }
+}
+
+/**
+ * Every refusal the library's read refusals of a date, a time, a date-time and a count of seconds
+ * answer: its syntax, constraint and limit errors, and no other. {@link isDateTimeParserError}
+ * stands for catching them all, and `instanceof` tells them apart. A minor version may add a
+ * kind, so a caller that matches every kind keeps a default case. {@link DateTimeTextError} and
+ * {@link EpochSecondsTextError}, a writer's, are none of them.
  */
 export type DateTimeParserError =
   | DateTimeSyntaxError
   | DateConstraintError
   | TimeConstraintError
   | DateTimeConstraintError
+  | EpochSecondsConstraintError
   | DateTimeLimitError;
 
 /**
@@ -559,6 +644,7 @@ export function isDateTimeParserError(error: unknown): error is DateTimeParserEr
     error instanceof DateConstraintError ||
     error instanceof TimeConstraintError ||
     error instanceof DateTimeConstraintError ||
+    error instanceof EpochSecondsConstraintError ||
     error instanceof DateTimeLimitError
   );
 }

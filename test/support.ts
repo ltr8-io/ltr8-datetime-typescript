@@ -5,6 +5,8 @@ import {
   DateTimeSyntaxError,
   DateTimeTextError,
   DurationConstraintError,
+  EpochSecondsConstraintError,
+  EpochSecondsTextError,
   PeriodConstraintError,
   SpanLimitError,
   SpanSyntaxError,
@@ -52,7 +54,11 @@ export function refusalIn(thrown: unknown): Refused {
       ...(thrown.index === undefined ? {} : { index: thrown.index }),
     });
   }
-  if (thrown instanceof DurationConstraintError || thrown instanceof PeriodConstraintError) {
+  if (
+    thrown instanceof DurationConstraintError ||
+    thrown instanceof PeriodConstraintError ||
+    thrown instanceof EpochSecondsConstraintError
+  ) {
     return Object.freeze({
       constraint: thrown.constraint,
       ...(thrown.bound === undefined ? {} : { bound: thrown.bound }),
@@ -66,7 +72,11 @@ export function refusalIn(thrown: unknown): Refused {
   ) {
     return Object.freeze({ constraint: thrown.constraint });
   }
-  if (thrown instanceof DateTimeTextError || thrown instanceof SpanTextError) {
+  if (
+    thrown instanceof DateTimeTextError ||
+    thrown instanceof SpanTextError ||
+    thrown instanceof EpochSecondsTextError
+  ) {
     return Object.freeze({ unwritable: thrown.reason });
   }
   throw thrown;

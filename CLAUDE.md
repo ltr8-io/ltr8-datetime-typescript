@@ -226,9 +226,13 @@ Each is easy to break silently; the test that holds it is named.
   UTC**, whatever the offset (`order.test.ts`, `parser.test.ts`).
 - **A duration is nanoseconds within 2^63 - 1 and a period months within 32 bits**, zero is never
   negative, and no calendar turns one into the other (`span-reason.test.ts`, `limit.test.ts`).
-- **A span's text of a length the options refuse is refused before any of it is read**, as a
-  constraint whose `bound` is the length it was held to and whose `count` is the text's length in
-  code points, and with no value; no other constraint has a `bound` or a `count`. A length counts
+- **A count of seconds is a `number`, and its form is refused for `DIGIT` alone**: a digit past
+  `maxDigits` at its place, after the lengths and before the bounds, which are the years 0000 to
+  9999 where a side is unset; a write writes no leading zero, and refuses an instant with a
+  fraction for `FRACTION` before any option (`epoch-seconds.test.ts`).
+- **A span's or a count's text of a length the options refuse is refused before any of it is read**,
+  as a constraint whose `bound` is the length it was held to and whose `count` is the text's length
+  in code points, and with no value; no other constraint has a `bound` or a `count`. A length counts
   code points, a lone surrogate and each maximal subpart of octets that is not UTF-8 counting one,
   so that every port refuses the same texts, and by default is at most 64. A write is held to the
   same bounds. A date, a time and a date-time are as long as their form is (`length.test.ts`).
@@ -260,7 +264,8 @@ Each is easy to break silently; the test that holds it is named.
   none has a cause. A message states the reason and the index, or the option and its value, or a
   length's bound, or a limit, its figure and the index (`no-input.test.ts`,
   `refusal-message.test.ts`, `octets.test.ts`, `limit.test.ts`).
-- **Every case of the hub's suite runs and passes, skipping only the capability declared lacking**,
-  `epoch_seconds`, a format the hub marks the Java's alone (`test/hub/datetime.test.ts`). The test
-  asserts how many run and how many are skipped. A failing case is a defect of the library or of
-  the case, and either is an issue at the hub: neither the reader nor the case is bent to pass.
+- **Every case of the hub's suite runs, and passes but for those listed as differences**, each
+  with why (`test/hub/datetime.test.ts`, and `test/hub/epochSeconds.ts` for a count of seconds).
+  No capability is declared lacking. The test asserts how many run and how many are skipped. A
+  failing case is a defect of the library or of the case, and either is an issue at the hub:
+  neither the reader nor the case is bent to pass.

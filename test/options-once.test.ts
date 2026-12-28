@@ -6,6 +6,8 @@ import {
   dateTimeOptionViolations,
   durationFormat,
   durationOptionViolations,
+  epochSecondsFormat,
+  epochSecondsOptionViolations,
   periodFormat,
   periodOptionViolations,
   timeFormat,
@@ -94,6 +96,19 @@ const FACTORIES: readonly (readonly [string, Factory, Violations, Cases, string]
     ],
     'P6M',
   ],
+  [
+    'epochSecondsFormat',
+    epochSecondsFormat,
+    epochSecondsOptionViolations,
+    [
+      ['allowLeadingZeros', true, 'yes'],
+      ['minLength', 2, -1],
+      ['maxLength', 5, 100_000],
+      ['maxDigits', 5, 0],
+      ...bounds(0, 1.5),
+    ],
+    '5',
+  ],
 ];
 
 /**
@@ -150,24 +165,27 @@ describe.each(FACTORIES)('%s', (_name, factory, violations, cases, text) => {
     });
   });
 
-  it('reads each field of a bound once, and keeps the first it answered', () => {
-    const [, good, bad] = cases.find(([option]) => option === 'min') ?? [];
-    const fields = good as Record<string, unknown>;
-    const wrong = bad as Record<string, unknown>;
-    const field = Object.keys(fields).find((key) => fields[key] !== wrong[key]) ?? '';
-    let reads = 0;
-    const bound = { ...fields };
-    Object.defineProperty(bound, field, {
-      enumerable: true,
-      get() {
-        reads++;
-        return reads === 1 ? fields[field] : wrong[field];
-      },
+  const [, good, bad] = cases.find(([option]) => option === 'min') ?? [];
+  // A count's bound is a number, which has no field to read, and the test is not made for it.
+  if (typeof good === 'object') {
+    it('reads each field of a bound once, and keeps the first', () => {
+      const fields = good as Record<string, unknown>;
+      const wrong = bad as Record<string, unknown>;
+      const field = Object.keys(fields).find((key) => fields[key] !== wrong[key]) ?? '';
+      let reads = 0;
+      const bound = { ...fields };
+      Object.defineProperty(bound, field, {
+        enumerable: true,
+        get() {
+          reads++;
+          return reads === 1 ? fields[field] : wrong[field];
+        },
+      });
+      const format = factory({ min: bound });
+      expect(reads).toBe(1);
+      expect(format.options).toEqual(factory({ min: good }).options);
     });
-    const format = factory({ min: bound });
-    expect(reads).toBe(1);
-    expect(format.options).toEqual(factory({ min: good }).options);
-  });
+  }
 });
 
 describe('a format made of a step that answers two values', () => {

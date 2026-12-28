@@ -573,10 +573,11 @@ function valueFault(dateTime: OffsetDateTime): string | undefined {
 }
 
 /**
- * The date-time at UTC of an instant whose second is from {@link FIRST_SECOND} to
- * {@link LAST_SECOND}.
+ * The date-time at UTC of an instant's whole seconds and its nanosecond: a write of an instant
+ * gives it one whose second is from {@link FIRST_SECOND} to {@link LAST_SECOND}, and
+ * `epochSecondsDateTime` any safe integer, whose days `civil` counts exactly.
  */
-function utcOf(seconds: bigint, nano: number, unknownOffset: boolean): OffsetDateTime {
+export function utcOf(seconds: bigint, nano: number, unknownOffset: boolean): OffsetDateTime {
   const days =
     seconds >= 0n ? seconds / SECONDS_PER_DAY : -((-seconds - 1n) / SECONDS_PER_DAY) - 1n;
   const ofDay = Number(seconds - days * SECONDS_PER_DAY);

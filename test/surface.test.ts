@@ -43,6 +43,13 @@ describe('the surface of the library', () => {
         'STANDARD_PERIOD_FORMAT',
         'PERIOD_READ_REFUSAL',
         'PERIOD_WRITE_REFUSAL',
+        // A count of seconds.
+        'epochSecondsFormat',
+        'epochSecondsOptionViolations',
+        'epochSecondsDateTime',
+        'STANDARD_EPOCH_SECONDS_FORMAT',
+        'EPOCH_SECONDS_READ_REFUSAL',
+        'EPOCH_SECONDS_WRITE_REFUSAL',
         // A refusal.
         'DateTimeSyntaxError',
         'SpanSyntaxError',
@@ -53,6 +60,8 @@ describe('the surface of the library', () => {
         'DateTimeConstraintError',
         'DurationConstraintError',
         'PeriodConstraintError',
+        'EpochSecondsConstraintError',
+        'EpochSecondsTextError',
         'DateTimeLimitError',
         'SpanLimitError',
         'isDateTimeParserError',

@@ -153,6 +153,13 @@
  *    label; each is asked as a factory is, and a format made calling none of them fails.
  * 44. A difference's `gives` may be the port's answer, `{refused}`, `{accepted, written}` or a
  *    value's `{written}`: the case is judged again with it in its place, as a stated answer is.
+ * 45. A spelling out of bounds is written by the format with each bound `written` breaks lifted:
+ *    a `max_length` on the text, set or by its default, to the ceiling; any other the case sets
+ *    left out. The write and its read back are asked; past the ceiling, where the README states
+ *    no ceiling for the case's options, or where a bound of its default is no `max_length`, the
+ *    refused write alone.
+ * 46. A factory, or an export `factoryExports` lists, called through {@link recorded} outside the
+ *    reader's own making of a format, as by `more`, is noted as any export is.
  *
  * The README's tables of reasons are held per format only where each names its formats in an Of
  * column; the reasons tables of ltr8-datetime, ltr8-http, ltr8-internet, ltr8-bytes, ltr8-number
@@ -2806,7 +2813,7 @@ export function recordedNames(): ReadonlySet<string> {
 export function recorded<A extends readonly unknown[], R>(fn: (...args: A) => R, ...args: A): R {
   if (fn.name === '') throw new TypeError('a function of no name is called through recorded');
   CALLS.called?.push(fn);
-  if (NOTING.on && !CALLS.silent.has(fn.name)) {
+  if (noted(fn.name)) {
     noteAsked(fn.name);
     TALLY.recorded.add(fn.name);
   }
@@ -2823,7 +2830,7 @@ export function recordedMember(object: object, name: string, ...args: readonly u
   const member: unknown = Reflect.get(object, name);
   if (typeof member !== 'function') throw new TypeError(`the object has no member ${name}`);
   CALLS.called?.push(member);
-  if (NOTING.on && !CALLS.silent.has(name)) {
+  if (noted(name)) {
     noteAsked(name);
   }
   return Reflect.apply(member, object, args) as unknown;
@@ -2834,10 +2841,36 @@ export function recordedMember(object: object, name: string, ...args: readonly u
  * not note while it does: a factory, a judge of options and an export an entry calls, which the
  * reader notes itself.
  */
-const CALLS: { called: unknown[] | undefined; silent: ReadonlySet<string> } = {
+const CALLS: {
+  called: unknown[] | undefined;
+  silent: ReadonlySet<string>;
+  factories: ReadonlySet<string>;
+  making: number;
+} = {
   called: undefined,
   silent: new Set(),
+  factories: new Set(),
+  making: 0,
 };
+
+/**
+ * Whether {@link recorded} notes a call of `name`: not of an entry's export, which the reader
+ * notes itself, nor of a factory while the reader makes a format, which is the case's own making.
+ * A factory called elsewhere, as by the adapter's `more`, is noted as any export is.
+ */
+function noted(name: string): boolean {
+  return NOTING.on && !CALLS.silent.has(name) && !(CALLS.making > 0 && CALLS.factories.has(name));
+}
+
+/** What the adapter's make of `fa` answers, its factory's calls through recorded not noted. */
+function makeOf(fa: FormatAdapter, options: Options | undefined, caller: boolean): object {
+  CALLS.making++;
+  try {
+    return fa.make(options, caller);
+  } finally {
+    CALLS.making--;
+  }
+}
 
 /** What `work` answers, and whether it called any of `fns` through {@link recorded}. */
 function callingAny<T>(
@@ -2877,11 +2910,19 @@ function calling<T>(
  * The names {@link recorded} does not note, since the reader notes them itself where it asks
  * them: each format's factory, its judge of options and the exports its entries call.
  */
-function silentNames(adapter: Adapter): ReadonlySet<string> {
+/** The factories of the adapter's formats, and the exports listed in place of one. */
+function factoryNames(adapter: Adapter): ReadonlySet<string> {
   const out = new Set<string>();
   for (const fa of Object.values(adapter.formats).flatMap((one) => [one, ...(one.also ?? [])])) {
     out.add(fa.factory);
     for (const name of fa.factoryExports ?? []) out.add(name);
+  }
+  return out;
+}
+
+function silentNames(adapter: Adapter): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const fa of Object.values(adapter.formats).flatMap((one) => [one, ...(one.also ?? [])])) {
     if (fa.violations !== undefined) out.add(fa.violations.name);
     for (const entry of [
       ...fa.reads,
@@ -2914,7 +2955,7 @@ function madeFormat(
   if (exports !== undefined) {
     const { outcome, called } = callingAny(
       exports.map((name) => exported(hub, name)),
-      () => fa.make(options, caller),
+      () => makeOf(fa, options, caller),
     );
     if (!called && 'value' in outcome) {
       out.push(
@@ -2923,9 +2964,9 @@ function madeFormat(
     }
     return outcome;
   }
-  if (fa.factoryExported === false) return outcomeOf(() => fa.make(options, caller));
+  if (fa.factoryExported === false) return outcomeOf(() => makeOf(fa, options, caller));
   const factory = exported(hub, fa.factory);
-  const { outcome, called } = calling(factory, () => fa.make(options, caller));
+  const { outcome, called } = calling(factory, () => makeOf(fa, options, caller));
   // A format the package exports as an object, not a factory, is held to be that object.
   if (typeof factory !== 'function') {
     if ('value' in outcome && unplanted(outcome.value) !== factory) {
@@ -3466,7 +3507,7 @@ function askedFormats(
   }
   if (fa.callerRefusals === false) {
     // The declaration is held to the adapter: a format of no caller's refusal is made of none.
-    if ('value' in outcomeOf(() => fa.make(options, true))) {
+    if ('value' in outcomeOf(() => makeOf(fa, options, true))) {
       out.push(
         `${fa.factory} is said to take no caller's refusal, and the adapter made a format of ` +
           "the reader's refusals",
@@ -3866,7 +3907,7 @@ function alteredAccepted(
     if (again === undefined) continue;
     const answer = unnoted(() =>
       outcomeOf(() => {
-        const made = fa.make(c.options, false);
+        const made = makeOf(fa, c.options, false);
         return callMember(made, read.name, [again, ...(read.extra ?? [])]);
       }),
     );
@@ -4330,6 +4371,11 @@ export interface Spelling {
   readonly pastCeiling?: boolean;
   /** The refusal of the write under the case's options, or none where it writes `written`. */
   readonly expected?: Expected;
+  /**
+   * Every bound `written` breaks, `bound` first, each with whether the case sets it: the format
+   * that writes `written` is made with each lifted.
+   */
+  readonly broken?: readonly { readonly bound: string; readonly set: boolean }[];
 }
 
 /**
@@ -4344,17 +4390,18 @@ export function spellingOutOfBounds(hub: Hub, c: HubCase): Spelling | undefined 
   const fa = hub.adapter.formats[c.format];
   if (written === undefined || format === undefined || fa === undefined) return undefined;
   const count = codePointLength(written);
+  const found: Spelling[] = [];
   for (const length of textLengths(format)) {
     const bound = lengthBound(hub.readme, c.format, c.options, length);
     if (bound !== undefined && breaks(length, bound, count)) {
       const ceiling =
         length === 'max_length' ? lengthCeiling(hub.readme, c.format, c.options) : undefined;
-      return {
+      found.push({
         bound: length,
         set: c.options?.[length] !== undefined,
         ...(ceiling !== undefined && count > ceiling ? { pastCeiling: true } : {}),
         expected: writeExpected(hub, c, { constraint: length }, { is: count }),
-      };
+      });
     }
   }
   for (const row of hub.readme.digitBounds) {
@@ -4364,32 +4411,38 @@ export function spellingOutOfBounds(hub: Hub, c: HubCase): Spelling | undefined 
     const run = fa.digitRun?.(row.option, written);
     if (figure !== undefined && run !== undefined && run > figure) {
       const limit = limitNames(hub, c.format).includes(row.reason);
-      return {
+      found.push({
         bound: row.option,
         set: set !== undefined,
         expected: { kind: limit ? 'limit' : 'syntax', name: row.reason, count: 'absent' },
-      };
+      });
     }
   }
   for (const row of hub.readme.exactBounds) {
     if (!row.formats.includes(c.format) || c.options?.[row.name] === undefined) continue;
     const partner = partnerOf(hub.partners, c, row.name);
-    return {
+    found.push({
       bound: row.name,
       set: true,
       ...(partner === undefined
         ? {}
         : { expected: writeExpected(hub, c, { constraint: row.name }, 'free') }),
-    };
+    });
   }
-  return undefined;
+  const first = found[0];
+  if (first === undefined) return undefined;
+  return {
+    ...first,
+    ...(found.some((one) => one.pastCeiling === true) ? { pastCeiling: true } : {}),
+    broken: found.map(({ bound, set }) => ({ bound, set })),
+  };
 }
 
 /**
  * What an accepted text asks of the writes: the value read is written as the case writes it, by
  * every format of the case's options, and that text is read back to the value. In a spelling out
- * of bounds, each write is refused for the bound, and where the case sets it, the formats of its
- * options but that one write `written`.
+ * of bounds, each write is refused for the bound, and the formats of its options with each bound
+ * `written` breaks lifted write `written`, which is read back.
  */
 function judgeWritten(hub: Hub, fa: FormatAdapter, c: HubCase, out: string[]): void {
   if (hub.writeless === true) return;
@@ -4408,7 +4461,7 @@ function judgeWritten(hub: Hub, fa: FormatAdapter, c: HubCase, out: string[]): v
     return;
   }
   if (c.refused !== undefined || written === undefined || text === undefined) return;
-  const made = outcomeOf(() => fa.make(c.options, false));
+  const made = outcomeOf(() => makeOf(fa, c.options, false));
   if ('thrown' in made) return;
   const read = readValue(fa, made.value, text);
   if ('thrown' in read) return;
@@ -4428,14 +4481,31 @@ function judgeWritten(hub: Hub, fa: FormatAdapter, c: HubCase, out: string[]): v
     if (hub.plant?.drop !== WRITTEN_PAST_CEILING) noteAsked(WRITTEN_PAST_CEILING);
     return;
   }
-  if (!spelling.set) return;
-  // The formats of the case's options but the bound, with `max_length` at its ceiling where the
-  // bound is that length: its default is itself a bound.
-  const less = without(c.options, [spelling.bound]);
-  const options = spelling.bound === 'max_length' ? atCeiling(hub, c, less) : less;
+  const options = liftedOptions(hub, c, spelling);
+  if (options === undefined) return;
   const others = askedFormats(hub, fa, options, out, false);
   judgeWrites(hub, fa, others, fields, held, { text: written }, out);
   readBack(hub, fa, options, written, fields, out);
+}
+
+/**
+ * The options of the format that writes a spelling out of bounds, each bound `written` breaks
+ * lifted: a `max_length` on the text, set or by its default, to the format's ceiling; any other
+ * bound the case sets left out. `undefined` where the refused write is all there is to ask:
+ * `written` is past the ceiling, the README states no ceiling for the case's options, or a bound
+ * that holds by its default is no `max_length`, which no option lifts.
+ */
+export function liftedOptions(hub: Hub, c: HubCase, spelling: Spelling): Options | undefined {
+  if (spelling.pastCeiling === true) return undefined;
+  const broken = spelling.broken ?? [{ bound: spelling.bound, set: spelling.set }];
+  if (broken.some((one) => !one.set && one.bound !== 'max_length')) return undefined;
+  const less = without(
+    c.options,
+    broken.map((one) => one.bound),
+  );
+  if (!broken.some((one) => one.bound === 'max_length')) return less;
+  const ceiling = lengthCeiling(hub.readme, c.format, c.options);
+  return ceiling === undefined ? undefined : { ...less, max_length: ceiling };
 }
 
 /** The tally's name of a value no write of the port is asked of, and why. */
@@ -4481,7 +4551,7 @@ function readBack(
 ): void {
   if (hub.plant?.drop === 'read back') return;
   noteAsked('read back');
-  const made = outcomeOf(() => fa.make(options, false));
+  const made = outcomeOf(() => makeOf(fa, options, false));
   const back = 'value' in made ? readValue(fa, made.value, written) : made;
   const value = 'value' in back ? outcomeOf(() => valueFields(fa, back.value)) : back;
   if (!('value' in value)) {
@@ -4512,7 +4582,7 @@ function judgeConstraint(hub: Hub, fa: FormatAdapter, c: HubCase, out: string[])
   const options = fa.readAgain === undefined ? again : fa.readAgain(again);
   if (hub.plant?.drop === 'read again') return;
   noteAsked('read again');
-  const made = outcomeOf(() => fa.make(options, false));
+  const made = outcomeOf(() => makeOf(fa, options, false));
   const read = 'value' in made ? readValue(fa, made.value, text) : made;
   if (!('value' in read)) {
     noteAsked(NOTHING_READ_AGAIN);
@@ -4551,7 +4621,7 @@ function writtenAgain(
   // `max_length` at its ceiling: its default is itself a bound.
   const bare = atCeiling(hub, c, without(c.options, format?.constraints ?? []));
   const plain = outcomeOf(() =>
-    fa.make(fa.readAgain === undefined ? bare : fa.readAgain(bare), false),
+    makeOf(fa, fa.readAgain === undefined ? bare : fa.readAgain(bare), false),
   );
   const entry = (fa.writes ?? []).find(
     (w) => (w.into ?? 'text') === 'text' && w.args(fields, held) !== undefined,
@@ -4607,7 +4677,7 @@ function judgeJudgement(
   const entry = fa.judgement;
   if (entry === undefined || hub.plant?.drop === entry.name) return;
   noteAsked(entry.name);
-  const made = outcomeOf(() => fa.make(c.options, false));
+  const made = outcomeOf(() => makeOf(fa, c.options, false));
   if ('thrown' in made) return;
   const answer = outcomeOf(() =>
     entry.broken(callMember(made.value, entry.name, entry.args(held))),
@@ -4706,7 +4776,7 @@ function refusedBy(
   caller: boolean,
   out: string[],
 ): Outcome<object> {
-  const { outcome, called } = calling(exported(hub, by), () => fa.make(options, caller));
+  const { outcome, called } = calling(exported(hub, by), () => makeOf(fa, options, caller));
   if (!called) out.push(`the adapter refused the options without calling ${by} through recorded`);
   return outcome;
 }
@@ -4782,7 +4852,7 @@ function judgeOne(hub: Hub, c: HubCase): string[] {
   judgeWriteText(hub, fa, c, asked, out);
   const text = c.input ?? c.octets;
   if (c.refused === undefined && fa.judgement !== undefined && text !== undefined) {
-    const made = outcomeOf(() => fa.make(c.options, false));
+    const made = outcomeOf(() => makeOf(fa, c.options, false));
     const read = 'value' in made ? readValue(fa, made.value, text) : made;
     if ('value' in read) judgeJudgement(hub, fa, c, read.value, undefined, out);
   }
@@ -4881,7 +4951,9 @@ function shapeOf(hub: Hub, c: HubCase, fa: FormatAdapter): readonly string[] {
     if (named.some((name) => name.startsWith(unwrittenNote('')))) {
       // A value no write is asked of is read back from nothing.
     } else if (spelling?.pastCeiling === true) out.push(WRITTEN_PAST_CEILING);
-    else if (spelling === undefined || spelling.set) out.push('read back');
+    else if (spelling === undefined || liftedOptions(hub, c, spelling) !== undefined) {
+      out.push('read back');
+    }
   }
   if (writing && format.writesByText === true && c.input !== undefined && c.refused !== undefined) {
     out.push(...writes(c.input));
@@ -4936,6 +5008,7 @@ function judgeCaseBy(hub: Hub, c: HubCase): string[] {
   beginTally();
   STACKS.held = false;
   CALLS.silent = silentNames(hub.adapter);
+  CALLS.factories = factoryNames(hub.adapter);
   SKIPS.count = hub.plant?.skip === 'count';
   // An object of no writes judges no value, in the proofs as of a further object in the run.
   if (hub.writeless === true && c.value !== undefined) return [];
@@ -5827,10 +5900,10 @@ export function failingCases(
 export function memberFaults(fa: FormatAdapter): readonly string[] {
   const asked = entryNames(fa);
   const made: (readonly [string, () => object])[] = [
-    [fa.factory, () => fa.make(undefined, false)],
+    [fa.factory, () => makeOf(fa, undefined, false)],
     ...(fa.callerRefusals === false
       ? []
-      : [[`${fa.factory} with the reader's refusals`, () => fa.make(undefined, true)] as const]),
+      : [[`${fa.factory} with the reader's refusals`, () => makeOf(fa, undefined, true)] as const]),
     ...(fa.standard === undefined
       ? []
       : [[fa.standard.name, () => (fa.standard as { format: object }).format] as const]),
@@ -6044,7 +6117,7 @@ export function optionsRefusalProof(hub: Hub, adapter: Adapter, format: string):
       : (() => {
           const read = fa.reads.find((e) => e.kind === 'raising');
           if (read === undefined) return undefined;
-          const made = outcomeOf(() => fa.make(own.options, false));
+          const made = outcomeOf(() => makeOf(fa, own.options, false));
           if (!('value' in made)) return undefined;
           const outcome = outcomeOf(() => callMember(made.value, read.name, [own.input]));
           return 'thrown' in outcome ? outcome.thrown : undefined;
@@ -6063,7 +6136,7 @@ export function optionsRefusalProof(hub: Hub, adapter: Adapter, format: string):
     const planted: FormatAdapter = {
       ...fa,
       make: (options, caller) => {
-        outcomeOf(() => fa.make(options, caller));
+        outcomeOf(() => makeOf(fa, options, caller));
         throw thrown();
       },
     };
@@ -6090,7 +6163,7 @@ export function lengthFaults(hub: Hub, adapter: Adapter, format: string): readon
   const held = fa.heldLength;
   if (held === undefined) return [`${format} has a default of max_length, and no heldLength`];
   const out: string[] = [];
-  const standard = fa.standard?.format ?? outcomeOf(() => fa.make(undefined, false));
+  const standard = fa.standard?.format ?? outcomeOf(() => makeOf(fa, undefined, false));
   const plain = 'value' in standard ? standard.value : standard;
   if (typeof plain === 'object' && plain !== null && !('thrown' in plain)) {
     const got = held(plain);
@@ -6100,7 +6173,7 @@ export function lengthFaults(hub: Hub, adapter: Adapter, format: string): readon
       );
     }
   }
-  const atCeiling = outcomeOf(() => fa.make({ max_length: row.ceiling }, false));
+  const atCeiling = outcomeOf(() => makeOf(fa, { max_length: row.ceiling }, false));
   if (!('value' in atCeiling)) {
     out.push(`${format} made at its ceiling threw ${describeThrown(atCeiling.thrown)}`);
   } else {
@@ -6111,7 +6184,7 @@ export function lengthFaults(hub: Hub, adapter: Adapter, format: string): readon
       );
     }
   }
-  const past = outcomeOf(() => fa.make({ max_length: row.ceiling + 1 }, false));
+  const past = outcomeOf(() => makeOf(fa, { max_length: row.ceiling + 1 }, false));
   if ('value' in past) {
     out.push(`${format} made past its ceiling, at ${String(row.ceiling + 1)}, makes a format`);
   } else if (!refusesOptions(fa, past.thrown)) {

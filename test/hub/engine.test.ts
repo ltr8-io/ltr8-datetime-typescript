@@ -61,6 +61,7 @@ import {
   type RefusalKind,
   reportLine,
   requiredOf,
+  liftedOptions,
   spellingOutOfBounds,
   walk,
   WalkFault,
@@ -401,7 +402,13 @@ function tagGrammar(options: { minLength?: number; maxLength?: number } = {}) {
  * `max_length` counts the text read; a write judges the text it writes, its length first.
  */
 function wideFormat(
-  options: { maxLength?: number; max?: bigint; refuse?: Refuse; writeRefuse?: Refuse } = {},
+  options: {
+    maxLength?: number;
+    maxDigits?: number;
+    max?: bigint;
+    refuse?: Refuse;
+    writeRefuse?: Refuse;
+  } = {},
 ) {
   const maxLength = options.maxLength ?? 8;
   if (maxLength > 64) throw new ToyOptionsError('max_length is past its ceiling');
@@ -411,6 +418,9 @@ function wideFormat(
     const length = Array.from(digits).length;
     if (length > maxLength) {
       return { kind: 'constraint', name: 'MAX_LENGTH', count: length, bound: maxLength };
+    }
+    if (options.maxDigits !== undefined && digits.length > options.maxDigits) {
+      return { kind: 'syntax', name: 'DIGIT', index: options.maxDigits };
     }
     if (options.max !== undefined && BigInt(digits) > options.max) {
       return { kind: 'constraint', name: 'MAX' };
@@ -436,6 +446,10 @@ function wideFormat(
       const index =
         typeof text === 'string' ? units.length : new TextEncoder().encode(units).length;
       throw refuse({ kind: 'syntax', name: 'DIGIT', index: from + index });
+    }
+    const run = (match[1] ?? '').length;
+    if (options.maxDigits !== undefined && run > options.maxDigits) {
+      throw refuse({ kind: 'syntax', name: 'DIGIT', index: from + options.maxDigits });
     }
     const digits = `${match[1] ?? ''}${'000'.repeat((match[2] ?? '').length)}`;
     if (options.max !== undefined && BigInt(digits) > options.max) {
@@ -714,7 +728,7 @@ const WORD: FormatAdapter = {
 
 const WIDE: FormatAdapter = {
   listing: {
-    options: ['max_length', 'max'],
+    options: ['max_length', 'max', 'max_digits'],
     reasons: { DIGIT: true, EMPTY: false },
     constraints: ['max_length', 'max'],
     textConstraints: ['max_length'],
@@ -726,9 +740,13 @@ const WIDE: FormatAdapter = {
     recorded(wideFormat, {
       ...(typeof options.max_length === 'number' ? { maxLength: options.max_length } : {}),
       ...(typeof options.max === 'number' ? { max: BigInt(options.max) } : {}),
+      ...(typeof options.max_digits === 'number' ? { maxDigits: options.max_digits } : {}),
       ...(caller ? { refuse: CALLER, writeRefuse: CALLER_WRITE } : {}),
     }),
   optionsRefusal: ToyOptionsError,
+  // The run of digits a text writes, before its `k`s; a value's text has none.
+  digitRun: (option, text) =>
+    option === 'max_digits' ? (/^[0-9]*/u.exec(text)?.[0] ?? '').length : undefined,
   reads: [{ name: 'read', kind: 'raising' }],
   writes: [{ name: 'write', args: (_fields, held) => [held] }],
   refusal: refusalOf,
@@ -810,7 +828,7 @@ No option of this library is a writer's.
 
 | Option | Of | Reason |
 |---|---|---|
-| \`max_digits\` | \`tenths\` | \`DIGIT\` |
+| \`max_digits\` | \`tenths\`, \`wide\` | \`DIGIT\` |
 
 ## The bounds of a text's exact value
 
@@ -879,7 +897,7 @@ A read again of \`tenths\` sets \`max_length\` to 64.
 | \`max_length\` | \`wide\` | a text of that length |
 | \`max\` | \`tenths\`, \`wide\` | a count at most this |
 | \`step_tenths\` | \`tenths\` | a count a multiple of this many tenths |
-| \`max_digits\` | \`tenths\` | a count of at most this many digits |
+| \`max_digits\` | \`tenths\`, \`wide\` | a count of at most this many digits |
 `;
 
 type Raw = Readonly<Record<string, Json>>;
@@ -952,8 +970,16 @@ const WIDES: readonly Raw[] = [
     accepted: { digits: '9999999000' },
     written: '9999999000',
   },
-  // written between them, and not set: the refused write alone.
+  // written between them, and not set: the format at the ceiling writes it, as the default is
+  // itself a bound.
   { input: '9999999k', accepted: { digits: '9999999000' }, written: '9999999000' },
+  // written past two bounds the case sets: the format with both lifted writes it.
+  {
+    input: '99k',
+    options: { max_length: 4, max_digits: 3 },
+    accepted: { digits: '99000' },
+    written: '99000',
+  },
   // refused by a constraint, and written again longer than the default: the bare format at the
   // ceiling writes it, so the refusal due is the case's.
   { input: '9999999k', options: { max_length: 16, max: 5 }, refused: { constraint: 'max' } },
@@ -1053,15 +1079,15 @@ const ASKED: Readonly<Record<string, number>> = {
   isWritableString: 56,
   judge: 14,
   'read again': 8,
-  'read back': 14,
-  'read(UTF-8)': 77,
-  'read(a range of UTF-8)': 77,
-  'read(a range of a string)': 89,
+  'read back': 16,
+  'read(UTF-8)': 79,
+  'read(a range of UTF-8)': 79,
+  'read(a range of a string)': 91,
   'read(a range of octets)': 7,
-  'read(a view of UTF-8)': 77,
+  'read(a view of UTF-8)': 79,
   'read(a view of octets)': 7,
   'read(octets)': 7,
-  'read(string)': 89,
+  'read(string)': 91,
   'readAt(UTF-8)': 56,
   'readAt(a range of UTF-8)': 56,
   'readAt(a range of a string)': 56,
@@ -1093,7 +1119,7 @@ const ASKED: Readonly<Record<string, number>> = {
   'why(a view of octets)': 6,
   'why(octets)': 6,
   'why(string)': 56,
-  write: 70,
+  write: 76,
   'write again': 17,
   writeParts: 44,
   'writeParts again': 13,
@@ -1102,7 +1128,7 @@ const ASKED: Readonly<Record<string, number>> = {
   writeFlag: 2,
   isFlagWritable: 2,
   'isWritableString(a range of a string)': 56,
-  'read(a Buffer)': 16,
+  'read(a Buffer)': 18,
   'readFrom(UTF-8)': 56,
   'readFrom(a range of UTF-8)': 56,
   'readFrom(a range of a string)': 56,
@@ -1139,7 +1165,7 @@ const ASKED: Readonly<Record<string, number>> = {
   'written past the ceiling': 1,
 };
 
-const COUNTS: Counts = { run: 58, skipped: {}, asked: ASKED };
+const COUNTS: Counts = { run: 59, skipped: {}, asked: ASKED };
 
 /** The made-up library's package: what an index of its would export. */
 const PACKAGE = {
@@ -1587,7 +1613,14 @@ describe('the reader of a made-up library', () => {
       bound: 'max_digits',
       set: false,
       expected: { kind: 'syntax', name: 'DIGIT', count: 'absent' },
+      broken: [{ bound: 'max_digits', set: false }],
     });
+    // A run of digits bounded by its default is lifted by no option: the refused write alone.
+    const defaultedSpelling = spellingOutOfBounds(defaulted, c);
+    expect(
+      defaultedSpelling === undefined ? 'none' : liftedOptions(defaulted, c, defaultedSpelling),
+    ).toBeUndefined();
+    expect(requiredOf(defaulted, c)).not.toContain('read back');
     const limited: Hub = {
       ...defaulted,
       readme: {
@@ -2650,8 +2683,8 @@ describe("a hub's README, read inside the entry point every test opens a hub by"
     expect(
       faultsOf(
         README.replace(
-          '| `max_digits` | `tenths` | `DIGIT` |',
-          '| `max_digits` | `tenths` | `DIG` |',
+          '| `max_digits` | `tenths`, `wide` | `DIGIT` |',
+          '| `max_digits` | `tenths`, `wide` | `DIG` |',
         ),
       ),
     ).toContain('its reason of a run of digits DIG is no reason of tenths');
@@ -2672,17 +2705,17 @@ describe("a hub's README, read inside the entry point every test opens a hub by"
         "its writer's option zz is no option of tenths",
       ],
       [
-        '| `max_digits` | `tenths` | `DIGIT` |',
+        '| `max_digits` | `tenths`, `wide` | `DIGIT` |',
         '| `max_digits` | `tag` | `LETTER` |',
         'its bound of a run of digits max_digits is no option of tag',
       ],
       [
-        '| `max_digits` | `tenths` | `DIGIT` |',
-        '| `max_digits` | `tenths` | `NOPE` |',
+        '| `max_digits` | `tenths`, `wide` | `DIGIT` |',
+        '| `max_digits` | `tenths`, `wide` | `NOPE` |',
         'its reason of a run of digits NOPE is no reason of tenths',
       ],
       [
-        '| `max_digits` | `tenths` | `DIGIT` |',
+        '| `max_digits` | `tenths`, `wide` | `DIGIT` |',
         '| `max_digits` | `nope` | `DIGIT` |',
         'its table The bounds of a run of digits names the format nope',
       ],
@@ -2838,7 +2871,7 @@ describe("the suite's line", () => {
     for (const file of HUB.suite.files)
       judgeFile(declared, file, judgedCases(declared, file, run), run);
     expect(reportLine(declared, run, 0)).toBe(
-      `ltr8-toy's suite at ${CASES}, at ${TOY_PIN}: 7 files, 51 cases run, 51 passed, 0 failed, 0 listed as ` +
+      `ltr8-toy's suite at ${CASES}, at ${TOY_PIN}: 7 files, 52 cases run, 52 passed, 0 failed, 0 listed as ` +
         'differences, 7 skipped (tagged 7), 0 faults, declaring of an answer count, taking no ' +
         "caller's refusal flag, size, tag (tagGrammar), word",
     );
@@ -3319,8 +3352,8 @@ describe('the faults of a README row and of a member, each by a plant of its own
       join(
         hubOf(
           README.replace(
-            '| `max_digits` | `tenths` | `DIGIT` |',
-            '| `max_digits` | `tenths` | `DIGIT`, `EMPTY` |',
+            '| `max_digits` | `tenths`, `wide` | `DIGIT` |',
+            '| `max_digits` | `tenths`, `wide` | `DIGIT`, `EMPTY` |',
           ),
         ),
         'conformance',
@@ -4460,5 +4493,90 @@ describe('the round of 2026-12-29, what its mutants found', () => {
     expect(statedOnFaults(hub)).toEqual([
       "tenths's listing places max_length on the value, which the README's tables state of the text",
     ]);
+  });
+});
+
+describe('a spelling out of bounds, written by the format with each bound it breaks lifted', () => {
+  /** The wide format, whose write made with `max_length` at 64 answers as `planted` does. */
+  const atCeilingWrite = (planted: (held: { readonly digits: string }) => string) =>
+    plantedAdapter(ADAPTER, 'wide', (made) =>
+      Reflect.get(made, 'maxLength') === 64
+        ? withMember(
+            made,
+            'write',
+            (original) => (held: unknown) =>
+              planted(held as { readonly digits: string }) || original(held),
+          )
+        : made,
+    );
+  const wrong = atCeilingWrite((held) => (held.digits.endsWith('000') ? `${held.digits}0` : ''));
+
+  it('asks the write at the ceiling where max_length holds by its default', () => {
+    const c = byId('wides.3');
+    expect(c.options).toBeUndefined();
+    expect(requiredOf(HUB, c)).toContain('read back');
+    expect(judgeCase({ ...HUB, adapter: wrong }, c).join('\n')).toContain('wrote "99999990000"');
+  });
+
+  it('lifts every bound written breaks', () => {
+    const c = byId('wides.4');
+    expect(spellingOutOfBounds(HUB, c)?.broken).toEqual([
+      { bound: 'max_length', set: true },
+      { bound: 'max_digits', set: true },
+    ]);
+    expect(liftedOptions(HUB, c, spellingOutOfBounds(HUB, c) ?? { bound: '', set: false })).toEqual(
+      { max_length: 64 },
+    );
+    expect(judgeCase({ ...HUB, adapter: wrong }, c).join('\n')).toContain('wrote "990000"');
+  });
+
+  it('lifts no bound of a text written past the ceiling', () => {
+    const c = byId('wides.6');
+    const spelling = spellingOutOfBounds(HUB, c);
+    expect(spelling?.pastCeiling).toBe(true);
+    expect(spelling === undefined ? 'none' : liftedOptions(HUB, c, spelling)).toBeUndefined();
+  });
+
+  it('asks the refused write alone where the README states no ceiling for the options', () => {
+    const readme = README.replace('| `wide` | 8 | 64 |', '| `wide`, with `max` | 8 | 64 |');
+    const hub = opened(ADAPTER, join(hubOf(readme), 'conformance', 'cases'));
+    // wides.2 sets max_length, and not max: its bound is known, and no ceiling is stated.
+    const c = byId('wides.2');
+    expect(judgeCase({ ...HUB, adapter: wrong }, c).join('\n')).toContain('wrote "99999990000"');
+    const spelling = spellingOutOfBounds(hub, c);
+    expect(spelling?.bound).toBe('max_length');
+    expect(spelling === undefined ? 'none' : liftedOptions(hub, c, spelling)).toBeUndefined();
+    expect(requiredOf(hub, c)).not.toContain('read back');
+    expect(judgeCase({ ...hub, adapter: wrong }, c)).toEqual([]);
+  });
+});
+
+describe("a factory called outside the making of the case's format", () => {
+  it('is noted as any export is, so that moreRequired may require it', () => {
+    const required = (c: HubCase) => [tenthsFormat.name, ...(TENTHS.moreRequired?.(c) ?? [])];
+    const calls = withTenths({
+      more: () => {
+        recorded(tenthsFormat);
+        return [];
+      },
+      moreRequired: required,
+    });
+    expect(judgeCase(calls, byId('tenths-reads.1'))).toEqual([]);
+    // The making of the case's format alone notes no factory.
+    const none = withTenths({ moreRequired: required });
+    expect(judgeCase(none, byId('tenths-reads.1')).join('\n')).toContain(
+      'it asked no tenthsFormat',
+    );
+    // A factory of those listed in place of one is noted the same.
+    const listed = withTenths({
+      factory: 'the tenths',
+      factoryExports: [tenthsFormat.name, tagFormat.name],
+      more: () => {
+        recorded(tagFormat);
+        return [];
+      },
+      moreRequired: (c) => [tagFormat.name, ...(TENTHS.moreRequired?.(c) ?? [])],
+    });
+    expect(judgeCase(listed, byId('tenths-reads.1'))).toEqual([]);
   });
 });

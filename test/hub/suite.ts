@@ -1675,6 +1675,8 @@ export interface ReaderPlant {
   readonly drop?: string;
   /** The format of the reader's caller refusals made with the library's refusals instead. */
   readonly callerAsLibrary?: boolean;
+  /** The proofs given the cases a declaration marks, and those listed as differences. */
+  readonly unskipped?: boolean;
 }
 
 /** A hub opened: its adapter, its README, its formats, its suite and the partners in it. */
@@ -3312,15 +3314,27 @@ export function newRun(): Run {
  * case out ({@link ANSWERS}).
  */
 export function judgedCases(hub: Hub, file: SuiteFile, run: Run): readonly HubCase[] {
-  const declared = hub.adapter.declared ?? {};
   return file.cases.filter((c) => {
-    const format = hub.formats[c.format];
-    const all = format === undefined ? [] : capabilitiesOf(c, format, hub.adapter.own);
+    const { all, skipping } = marksOf(hub, hub.adapter, c);
     for (const mark of all) run.marked.set(mark, (run.marked.get(mark) ?? 0) + 1);
-    const marks = all.filter((mark) => mark in declared && !ANSWERS.includes(mark));
-    for (const mark of marks) run.skipped.set(mark, (run.skipped.get(mark) ?? 0) + 1);
-    return marks.length === 0;
+    for (const mark of skipping) run.skipped.set(mark, (run.skipped.get(mark) ?? 0) + 1);
+    return skipping.length === 0;
   });
+}
+
+/**
+ * The capabilities a case marks, and of them those its skip is for: each that `adapter` declares
+ * the port lacks, and that is not of an answer. The run and the proofs skip by this one function.
+ */
+export function marksOf(
+  hub: Hub,
+  adapter: Adapter,
+  c: HubCase,
+): { readonly all: readonly string[]; readonly skipping: readonly string[] } {
+  const declared = adapter.declared ?? {};
+  const format = hub.formats[c.format];
+  const all = format === undefined ? [] : capabilitiesOf(c, format, adapter.own);
+  return { all, skipping: all.filter((mark) => mark in declared && !ANSWERS.includes(mark)) };
 }
 
 /**
@@ -3529,7 +3543,9 @@ export function staleMember(): (
 
 /**
  * The first cases of `format`, at most `enough`, that the hub's judge fails where `adapter`
- * answers, each with what differed, of those `only` admits.
+ * answers, each with what differed, of those `only` admits. A case the run skips, for a
+ * capability declared, and a case listed as a difference are no evidence of a plant, and are not
+ * judged.
  */
 export function failingCases(
   hub: Hub,
@@ -3543,6 +3559,10 @@ export function failingCases(
   for (const file of hub.suite.files) {
     for (const c of file.cases) {
       if (c.format !== format || (only !== undefined && !only(c))) continue;
+      if (hub.plant?.unskipped !== true) {
+        if (marksOf(hub, adapter, c).skipping.length > 0) continue;
+        if (adapter.differences?.[c.id] !== undefined) continue;
+      }
       const judged = outcomeOf(() => judgeCase(planted, c));
       const differences = 'value' in judged ? judged.value : [describeThrown(judged.thrown)];
       if (differences.length > 0) out.push({ id: c.id, differences });
@@ -3591,6 +3611,84 @@ const RANGE_PLANTS = [
  * a string and of octets; and the format of the reader's caller refusals, made with the library's
  * refusals instead, fails a case.
  */
+/**
+ * What a proof by plants holds first: that with nothing planted no case of `format` it judges
+ * fails, since a proof that a plant fails a case passes of itself where one fails already. The
+ * ids of the cases failed, as one line, or none.
+ */
+export function baselineFaults(hub: Hub, adapter: Adapter, format: string): readonly string[] {
+  const failing = failingCases(hub, adapter, format, Number.POSITIVE_INFINITY);
+  if (failing.length === 0) return [];
+  const ids = failing.map((f) => f.id);
+  return [`with nothing planted, ${format} fails ${String(ids.length)} cases: ${ids.join(', ')}`];
+}
+
+/** The entry points of `format` whose wrong answer fails no case, after the baseline holds. */
+export function entryPointProof(hub: Hub, adapter: Adapter, format: string): readonly string[] {
+  const baseline = baselineFaults(hub, adapter, format);
+  if (baseline.length > 0) return baseline;
+  const fa = adapter.formats[format];
+  if (fa === undefined) return [`${format} is of no format of the adapter`];
+  const unseen: string[] = [];
+  for (const member of entryNames(fa).filter((m) => fa.unasked?.[m] === undefined)) {
+    const stale = staleMember();
+    const planted = plantedAdapter(adapter, format, (made) => withMember(made, member, stale));
+    if (failingCases(hub, planted, format).length === 0) unseen.push(member);
+  }
+  return unseen;
+}
+
+/**
+ * The ranged reads of `format` that fail no case where they read from the text's start or to its
+ * end, after the baseline holds.
+ */
+export function rangedReadProof(hub: Hub, adapter: Adapter, format: string): readonly string[] {
+  const baseline = baselineFaults(hub, adapter, format);
+  if (baseline.length > 0) return baseline;
+  const fa = adapter.formats[format];
+  if (fa === undefined) return [`${format} is of no format of the adapter`];
+  const unseen: string[] = [];
+  for (const entry of fa.reads.filter((e) => e.ranged !== false)) {
+    const at = 1 + (entry.extra?.length ?? 0);
+    for (const [side, host] of RANGE_PLANTS) {
+      if (host === 'object' && fa.readsOctets === false) continue;
+      const planted = plantedAdapter(adapter, format, (made) =>
+        withMember(made, entry.name, (original) => (...args) => {
+          const text = args[0];
+          if (args[at] === undefined || typeof text !== host) return original(...args);
+          const moved = [...args];
+          if (side === 'start') moved[at] = 0;
+          else moved[at + 1] = (text as Text).length;
+          return original(...moved);
+        }),
+      );
+      if (failingCases(hub, planted, format).length === 0) {
+        unseen.push(
+          `${entry.name} to its ${side}, of ${host === 'string' ? 'a string' : 'octets'}`,
+        );
+      }
+    }
+  }
+  return unseen;
+}
+
+/**
+ * The case the proof of the reader's caller refusal plants under: the first of `format` refused
+ * for a reason of a text, of those the run judges and that are listed as no difference.
+ */
+export function callerProofCase(hub: Hub, adapter: Adapter, format: string): HubCase | undefined {
+  return hub.suite.files
+    .flatMap((file) => file.cases)
+    .find(
+      (o) =>
+        o.format === format &&
+        o.refused?.reason !== undefined &&
+        o.input !== undefined &&
+        marksOf(hub, adapter, o).skipping.length === 0 &&
+        adapter.differences?.[o.id] === undefined,
+    );
+}
+
 export function describeReaderProofs(adapter: Adapter): void {
   const where = hubCases(adapter.hub);
   if ('missing' in where) return;
@@ -3610,45 +3708,15 @@ export function describeReaderProofs(adapter: Adapter): void {
       });
 
       it(`fails a case of ${name} where any one entry point answers wrongly`, () => {
-        const unseen: string[] = [];
-        for (const member of entryNames(fa).filter((m) => fa.unasked?.[m] === undefined)) {
-          const stale = staleMember();
-          const planted = plantedAdapter(adapter, name, (made) => withMember(made, member, stale));
-          if (failingCases(hub, planted, name).length === 0) unseen.push(member);
-        }
-        expect(unseen).toEqual([]);
+        expect(entryPointProof(hub, adapter, name)).toEqual([]);
       });
 
       it(`fails a case of ${name} where a ranged read reads from its text's start or to its end`, () => {
-        const unseen: string[] = [];
-        for (const entry of fa.reads.filter((e) => e.ranged !== false)) {
-          const at = 1 + (entry.extra?.length ?? 0);
-          for (const [side, host] of RANGE_PLANTS) {
-            if (host === 'object' && fa.readsOctets === false) continue;
-            const planted = plantedAdapter(adapter, name, (made) =>
-              withMember(made, entry.name, (original) => (...args) => {
-                const text = args[0];
-                if (args[at] === undefined || typeof text !== host) return original(...args);
-                const moved = [...args];
-                if (side === 'start') moved[at] = 0;
-                else moved[at + 1] = (text as Text).length;
-                return original(...moved);
-              }),
-            );
-            if (failingCases(hub, planted, name).length === 0) {
-              unseen.push(
-                `${entry.name} to its ${side}, of ${host === 'string' ? 'a string' : 'octets'}`,
-              );
-            }
-          }
-        }
-        expect(unseen).toEqual([]);
+        expect(rangedReadProof(hub, adapter, name)).toEqual([]);
       });
 
       // A format whose cases refuse no text takes no caller refusal the suite can prove.
-      const refused = hub.suite.files
-        .flatMap((file) => file.cases)
-        .find((o) => o.format === name && o.refused?.reason !== undefined && o.input !== undefined);
+      const refused = callerProofCase(hub, adapter, name);
       if (fa.callerRefusals === false) {
         it.skip(`fails a case of ${name} where the reader's caller refusal is not the one that refuses: ${name} takes no caller's refusal`, () =>
           undefined);

@@ -8,8 +8,11 @@ import {
   type Adapter,
   type Counts,
   describeHubSuite,
+  baselineFaults,
+  callerProofCase,
   describeReaderProofs,
   endFaults,
+  entryPointProof,
   fileText,
   type FormatAdapter,
   type Hub,
@@ -25,6 +28,7 @@ import {
   partnerOf,
   partnersOf,
   plantedAdapter,
+  rangedReadProof,
   type PortRefusal,
   type RefusalKind,
   reportLine,
@@ -702,6 +706,105 @@ const ADAPTER: Adapter = {
 describeHubSuite(ADAPTER);
 describeHubSuite({ ...ADAPTER, counts: { ...COUNTS, run: COUNTS.run + 1 } }, true);
 describeReaderProofs(ADAPTER);
+
+// ── a port that declares it reads no octets ─────────────────────────────────────────────────
+
+/** The toy's `tenths`, whose reads take a string alone, as a port that declares `octets` does. */
+const STRINGS_ALONE: FormatAdapter = {
+  ...TENTHS,
+  readsOctets: false,
+  make: (options, caller) =>
+    TENTHS.reads.reduce(
+      (made, entry) =>
+        withMember(made, entry.name, (original) => (...args) => {
+          if (typeof args[0] !== 'string') throw new TypeError('text must be a string');
+          return original(...args);
+        }),
+      TENTHS.make(options, caller),
+    ),
+};
+const DECLARING: Adapter = {
+  ...ADAPTER,
+  formats: { ...ADAPTER.formats, tenths: STRINGS_ALONE },
+  declared: { octets: 'reads a string alone' },
+};
+
+describe('the proofs by plants, of a port that declares a capability', () => {
+  const hub = (): Hub => opened(DECLARING);
+
+  it('judge none of the cases the declaration marks, and hold with nothing planted', () => {
+    expect(ALL.filter((c) => c.format === 'tenths' && c.octets !== undefined)).not.toEqual([]);
+    expect(baselineFaults(hub(), DECLARING, 'tenths')).toEqual([]);
+    expect(entryPointProof(hub(), DECLARING, 'tenths')).toEqual([]);
+    expect(rangedReadProof(hub(), DECLARING, 'tenths')).toEqual([]);
+  });
+
+  it('fail an adapter whose texts about a range are empty, so no read reads a range', () => {
+    const empty: Adapter = {
+      ...DECLARING,
+      formats: {
+        ...DECLARING.formats,
+        tenths: { ...STRINGS_ALONE, around: { before: '', after: '' } },
+      },
+    };
+    expect(rangedReadProof(opened(empty), empty, 'tenths')).toContain(
+      'read to its start, of a string',
+    );
+  });
+
+  it('fail an adapter of an entry point no case asks, whose wrong answer is then unseen', () => {
+    const unasked: Adapter = {
+      ...DECLARING,
+      formats: {
+        ...DECLARING.formats,
+        tenths: {
+          ...STRINGS_ALONE,
+          writes: (STRINGS_ALONE.writes ?? []).map((w) =>
+            w.name === 'tryWrite' ? { ...w, args: () => undefined } : w,
+          ),
+        },
+      },
+    };
+    expect(entryPointProof(opened(unasked), unasked, 'tenths')).toEqual(['tryWrite']);
+  });
+
+  it("plant the reader's caller refusal under a case the run judges", () => {
+    const first = callerProofCase(opened(), ADAPTER, 'tenths');
+    expect(first).toBeDefined();
+    const marking: Adapter = {
+      ...DECLARING,
+      own: { ...ADAPTER.own, first: (c: HubCase) => c.id === first?.id },
+      declared: { first: 'the first case refused' },
+    };
+    const chosen = callerProofCase(opened(marking), marking, 'tenths');
+    expect(chosen).toBeDefined();
+    expect(chosen?.id).not.toBe(first?.id);
+    const listing: Adapter = { ...DECLARING, differences: { [first?.id ?? '']: 'the first' } };
+    expect(callerProofCase(opened(listing), listing, 'tenths')?.id).toBe(chosen?.id);
+  });
+
+  it('judge no case listed as a difference', () => {
+    const octets = ALL.filter((c) => c.format === 'tenths' && c.octets !== undefined);
+    const listing: Adapter = {
+      ...DECLARING,
+      declared: {},
+      differences: Object.fromEntries(octets.map((c) => [c.id, 'reads a string alone'])),
+    };
+    expect(baselineFaults(opened(listing), listing, 'tenths')).toEqual([]);
+    expect(rangedReadProof(opened(listing), listing, 'tenths')).toEqual([]);
+    const planted: Hub = { ...opened(listing), plant: { unskipped: true } };
+    expect(baselineFaults(planted, listing, 'tenths')).toHaveLength(1);
+  });
+
+  it('fail where the engine judges the cases the declaration marks', () => {
+    const planted: Hub = { ...hub(), plant: { unskipped: true } };
+    const baseline = baselineFaults(planted, DECLARING, 'tenths');
+    expect(baseline).toHaveLength(1);
+    expect(baseline[0]).toMatch(/^with nothing planted, tenths fails 2 cases: /u);
+    expect(entryPointProof(planted, DECLARING, 'tenths')).toEqual(baseline);
+    expect(rangedReadProof(planted, DECLARING, 'tenths')).toEqual(baseline);
+  });
+});
 
 // ── the reader, given wrong answers of that library ─────────────────────────────────────────
 

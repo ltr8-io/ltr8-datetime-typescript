@@ -1354,8 +1354,9 @@ function opened(adapter: Adapter = ADAPTER, directory: string = CASES): Hub {
 const HUB = opened();
 const ALL = HUB.suite.files.flatMap((file) => file.cases);
 
-function byId(id: string): HubCase {
-  const c = ALL.find((o) => o.id === id);
+function byId(id: string, hub?: Hub): HubCase {
+  const all = hub === undefined ? ALL : hub.suite.files.flatMap((file) => file.cases);
+  const c = all.find((o) => o.id === id);
   if (c === undefined) throw new Error(`no case ${id}`);
   return c;
 }
@@ -4623,5 +4624,114 @@ describe("a factory called outside the making of the case's format", () => {
       moreRequired: (c) => [tagFormat.name, ...(TENTHS.moreRequired?.(c) ?? [])],
     });
     expect(judgeCase(listed, byId('tenths-reads.1'))).toEqual([]);
+  });
+});
+
+describe("a write's refusal of a value", () => {
+  /** The adapter, `format`'s writes that refuse rethrowing their refusal as `change` makes it. */
+  const rewriting = (
+    format: string,
+    members: readonly string[],
+    change: (thrown: ToyError, args: readonly unknown[]) => Error,
+  ) =>
+    plantedAdapter(ADAPTER, format, (made) =>
+      members.reduce<object>(
+        (each, member) =>
+          withMember(each, member, (original) => (...args: unknown[]) => {
+            try {
+              return original(...args);
+            } catch (thrown) {
+              if (thrown instanceof ToyError && thrown.caller === undefined) {
+                throw change(thrown, args);
+              }
+              throw thrown;
+            }
+          }),
+        made,
+      ),
+    );
+  const TENTHS_WRITES_OF = ['write', 'writeParts', 'appendTo', 'encodeInto'];
+  const judged = (adapter: Adapter, id: string, hub: Hub = HUB) =>
+    judgeCase({ ...hub, adapter }, byId(id, hub)).join('\n');
+
+  it('holds no field the adapter does not list', () => {
+    const field = rewriting('tenths', TENTHS_WRITES_OF, (e, args) =>
+      Object.defineProperty(e, 'value', { value: JSON.stringify(args[0]), enumerable: true }),
+    );
+    expect(judged(field, 'tenths-writes.2')).toContain(
+      "tenthsFormat.write's refusal holds the field value, which the adapter lists for no refusal",
+    );
+  });
+
+  it("holds no cause of the host's", () => {
+    const caused = rewriting('tenths', TENTHS_WRITES_OF, (e) =>
+      Object.defineProperty(e, 'cause', { value: new Error('x') }),
+    );
+    expect(judged(caused, 'tenths-writes.2')).toContain(
+      "tenthsFormat.write's refusal holds a cause that is no refusal of the library",
+    );
+  });
+
+  it('has its stack read where it is the first refusal of its case', () => {
+    const stacked = rewriting('tenths', TENTHS_WRITES_OF, (e) =>
+      Object.defineProperty(e, 'stack', { value: `${e.name}: ${e.message}\nno frame` }),
+    );
+    expect(judged(stacked, 'tenths-writes.2')).toContain(
+      "tenthsFormat.write's refusal stack holds a line that is no frame",
+    );
+  });
+
+  it('holds in its message no text it would have written', () => {
+    // tenths-reads.13 reads 5k under max_digits 2: its write of 5000 is refused for DIGIT.
+    const c = byId('tenths-reads.13');
+    expect([c.input, c.written]).toEqual(['5k', '5000']);
+    const told = rewriting('tenths', TENTHS_WRITES_OF, (e, args) =>
+      Object.assign(e, { message: `cannot write ${String((args[0] as { n: number }).n)}` }),
+    );
+    expect(judged(told, 'tenths-reads.13')).toContain(
+      "tenthsFormat.write's refusal message holds the text written",
+    );
+  });
+
+  it('holds in its message no string of the value', () => {
+    // A tag is written by its text: abC is refused for LETTER, by the read and by the write.
+    const families = {
+      ...FAMILIES,
+      tags: family('tags', 'tag', [
+        ...TAGS,
+        { input: 'abC', refused: { reason: 'LETTER', index: 2 } },
+      ]),
+    };
+    const hub = opened(ADAPTER, join(hubOf(README, families), 'conformance', 'cases'));
+    const id = `tags.${String(TAGS.length + 1)}`;
+    expect(judgeCase(hub, byId(id, hub))).toEqual([]);
+    const told = rewriting('tag', ['write'], (e, args) =>
+      Object.assign(e, { message: `cannot write ${String(args[0])}` }),
+    );
+    expect(judged(told, id, hub)).toContain(
+      "tagFormat.write's refusal message holds a string of the value",
+    );
+  });
+});
+
+describe("a writer's reason whose row says no case", () => {
+  it('needs no uncased entry, and is named in the notes', () => {
+    const row = '| `NEGATIVE` | `tenths` | a count below zero, which the form cannot write |';
+    if (!README.includes(row)) throw new Error('the README has no row of NEGATIVE');
+    const withRow = (cell: string) => {
+      const readme = README.replace(row, `${row}\n| \`HUGE\` | \`tenths\` | ${cell} |`);
+      return openHub(ADAPTER, join(hubOf(readme), 'conformance', 'cases'));
+    };
+    const exempt = withRow('no case: no file of the suite can hold a count so large');
+    if ('faults' in exempt) throw new Error(exempt.faults.map((f) => f.fault).join('; '));
+    expect(uncasedFaults(exempt)).toEqual([]);
+    expect(adapterNotes(exempt)).toContain(
+      "tenths: HUGE is stated by no case, as the README's row says: no file of the suite can hold a count so large",
+    );
+    const owed = withRow('a count too large to write');
+    if ('faults' in owed) throw new Error(owed.faults.map((f) => f.fault).join('; '));
+    expect(uncasedFaults(owed)).toContain(
+      "tenths's listing gives HUGE, which no case of tenths states",
+    );
   });
 });

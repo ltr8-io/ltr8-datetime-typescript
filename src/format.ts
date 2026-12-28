@@ -33,9 +33,9 @@ const NO_OCTETS = new Uint8Array(0);
  * inherits from `Uint8Array.prototype`, an `Array` and any other typed array do not; no getter,
  * trap or `Symbol.hasInstance` of the caller's is run. The view is made from the `buffer`,
  * `byteOffset` and `length` the host's own getters answer, so that no `subarray`,
- * `Symbol.species`, iterator or own property of the caller's is ever reached. A view of no octets, over a detached buffer, or out of its buffer's bounds is zero
- * octets: the host's `length` answers 0 for each, and no view is made over a detached buffer.
- * `undefined` where `text` is no text.
+ * `Symbol.species`, iterator or own property of the caller's is ever reached. A view of no octets,
+ * over a detached buffer, or out of its buffer's bounds is zero octets: the host's `length` answers
+ * 0 for each, and no view is made over a detached buffer. `undefined` where `text` is no text.
  */
 export function plainText(text: unknown): string | Uint8Array | undefined {
   if (typeof text === 'string') {

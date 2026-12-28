@@ -111,7 +111,9 @@ const FACTORIES: readonly (readonly [string, Factory, Violations, Cases, string]
   ],
 ];
 
-/** Options whose `name` is a getter answering each of `values` in turn, and a count of its reads. */
+/**
+ * Options whose `name` is a getter answering each of `values` in turn, and a count of its reads.
+ */
 function changing(
   name: string,
   values: readonly unknown[],

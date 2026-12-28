@@ -261,9 +261,15 @@ unless `allowLeadingZeros` is set; `-0` is 0. Every refusal of its form is the s
 `DIGIT`, at the first character no count has there, or at the end where a digit is wanted.
 
 ```ts
-import { epochSecondsDateTime, epochSecondsFormat } from '@ltr8/datetime';
+import {
+  epochSecondsDateTime,
+  epochSecondsFormat,
+  STANDARD_DATE_TIME_FORMAT,
+  STANDARD_EPOCH_SECONDS_FORMAT,
+} from '@ltr8/datetime';
 
 const COUNT = STANDARD_EPOCH_SECONDS_FORMAT;
+const DATE_TIME = STANDARD_DATE_TIME_FORMAT;
 COUNT.read('-0'); // 0
 COUNT.read('007'); // throws DateTimeSyntaxError: reason 'DIGIT', index 1
 COUNT.readInstant('1659578233').epochNanoseconds; // 1659578233000000000n

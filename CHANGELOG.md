@@ -94,7 +94,8 @@ What changed:
 
 - `DurationConstraintError` and `PeriodConstraintError` of `MIN_LENGTH` and `MAX_LENGTH` carry
   `count`, the text's length in code points, beside `bound`: of a read, the range read; of a write,
-  the text the write would have answered. No other constraint error has one.
+  the text the write would have answered. `EpochSecondsConstraintError` of the two lengths carries
+  one too. No other constraint error has one.
 - A range bound of `null` is a `RangeError`, as any bound that is no integer is. 1.0.0 read no
   range.
 - `dateOptionViolations` and its like take the format's options, `DateFormatOptions` and its like,

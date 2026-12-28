@@ -504,6 +504,19 @@ describe('the options of a count', () => {
   });
 });
 
+describe('the digits of a count', () => {
+  it('of a ranged read past maxDigits are refused at an index of the whole text', () => {
+    const refused = refusalOf(epochSecondsFormat({ maxDigits: 3 }), 'xx12345', 2, 7);
+    expect(refused).toMatchObject({ reason: 'DIGIT', index: 5 });
+  });
+
+  it('may be bounded at 512, the most', () => {
+    const format = epochSecondsFormat({ maxDigits: 512, maxLength: 512 });
+    expect(format.options.maxDigits).toBe(512);
+    expect(caught(() => format.read('1'.repeat(512)))).toBeInstanceOf(EpochSecondsConstraintError);
+  });
+});
+
 describe("a count's refusals", () => {
   it('are the library’s kinds, which hold nothing of the text', () => {
     const syntax = caught(() => STANDARD.read('48613x'));

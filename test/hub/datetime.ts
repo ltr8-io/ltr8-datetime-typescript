@@ -116,6 +116,12 @@ const SPAN_REASONS = {
   MONTHS_RANGE: true,
 };
 
+/** Reasons of a family's shared type that no case of one format of it states, each with why. */
+function uncased(...names: readonly string[]): Readonly<Record<string, string>> {
+  const why = "the hub's listing gives it every format of the family, and no case of this one";
+  return Object.fromEntries(names.map((name) => [name, why]));
+}
+
 /** A format's listing: its constraints, the settings beside them, and its reasons. */
 function listing(
   constraints: readonly string[],
@@ -1129,6 +1135,23 @@ export function datetimeAdapter(
     counts: COUNTS,
     // The commit of the hub these figures are of, which scripts/fetch-references.sh fetches.
     pin: 'fc8006c2316138d69ba79ed7bacd0590a1fdce9e',
+    // The reasons the hub's listing gives every format of a family, as the library's types
+    // share them, which no case of the format states.
+    uncased: {
+      date: uncased(
+        'FRACTION_LENGTH',
+        'HOUR',
+        'LEAP_SECOND',
+        'MINUTE',
+        'OFFSET',
+        'OFFSET_HOUR',
+        'OFFSET_MINUTE',
+        'SECOND',
+      ),
+      time: uncased('DAY', 'MONTH'),
+      duration: uncased('MONTHS_RANGE'),
+      period: uncased('FRACTION_LENGTH', 'MAGNITUDE'),
+    },
     // A refusal's class name and the name of its reason, constraint or limit; its figures; and
     // its detail, in fixed words.
     refusalFields: {

@@ -160,6 +160,8 @@
  *    refused write alone.
  * 46. A factory, or an export `factoryExports` lists, called through {@link recorded} outside the
  *    reader's own making of a format, as by `more`, is noted as any export is.
+ * 47. A cause's `name` fields are held to the names of every format of the hub, as a cause may be
+ *    another format's refusal; the refusal itself is held to its own format's.
  *
  * The README's tables of reasons are held per format only where each names its formats in an Of
  * column; the reasons tables of ltr8-datetime, ltr8-http, ltr8-internet, ltr8-bytes, ltr8-number
@@ -3749,14 +3751,21 @@ function inputFaults(
     }
   }
   const fields = hub.adapter.refusalFields;
-  const format = hub.formats[c.format];
-  const names = new Set([
-    ...Object.keys(format?.reasons ?? {}),
-    ...(format?.constraints ?? []),
-    ...(format?.options ?? []),
-    ...(format?.writerReasons ?? []),
-    ...limitNames(hub, c.format),
-  ]);
+  // A refusal's names are its own format's; a cause may be another format's refusal, as a part
+  // of the text is read by another format, so its names are those of every format of the hub.
+  const of = causes.length === 0 ? [c.format] : Object.keys(hub.formats);
+  const names = new Set(
+    of.flatMap((one) => {
+      const listed = hub.formats[one];
+      return [
+        ...Object.keys(listed?.reasons ?? {}),
+        ...(listed?.constraints ?? []),
+        ...(listed?.options ?? []),
+        ...(listed?.writerReasons ?? []),
+        ...limitNames(hub, one),
+      ];
+    }),
+  );
   // What the case's options state, such as a bound, a refusal may hold, though the text holds it.
   const stated = jsonText(c.options ?? {});
   const wordsFaults = (what: string, words: string, wholeHeld = true) => {
@@ -4335,8 +4344,8 @@ function callEntry(
     callMember(format, member, args),
   );
   // An export of the name the entry is tallied by is counted once, as the entry.
-  if (called && exported !== tallied) noteAsked(exported);
-  else out.push(`${name} called no ${exported} of the package through recorded`);
+  if (!called) out.push(`${name} called no ${exported} of the package through recorded`);
+  else if (exported !== tallied) noteAsked(exported);
   return outcome;
 }
 

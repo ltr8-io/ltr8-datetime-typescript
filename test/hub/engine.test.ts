@@ -445,7 +445,16 @@ function wideFormat(
       const units = Array.from(part).slice(0, at).join('');
       const index =
         typeof text === 'string' ? units.length : new TextEncoder().encode(units).length;
-      throw refuse({ kind: 'syntax', name: 'DIGIT', index: from + index });
+      const refused = refuse({ kind: 'syntax', name: 'DIGIT', index: from + index });
+      // A letter is read as a tag would read it: the library's refusal holds the tag's as its
+      // cause, of a reason of another format.
+      const letter = /[a-z]/u.test(Array.from(part)[at] ?? '');
+      if (refuse === LIBRARY && letter) {
+        Object.defineProperty(refused, 'cause', {
+          value: new ToyError({ kind: 'syntax', name: 'LETTER', index: from + index }),
+        });
+      }
+      throw refused;
     }
     const run = (match[1] ?? '').length;
     if (options.maxDigits !== undefined && run > options.maxDigits) {
@@ -491,7 +500,8 @@ function flagFormat() {
   return Object.freeze({
     read: (text: string | Uint8Array, from?: number, to?: number) =>
       recorded(parseFlag, text, from, to),
-    write: (held: boolean) => recorded(writeFlag, held),
+    // A member of the name of the export it calls, so the entry is tallied by the export's name.
+    writeFlag: (held: boolean) => recorded(writeFlag, held),
     isWritable: (held: boolean) => recorded(isFlagWritable, held),
   });
 }
@@ -777,7 +787,7 @@ const FLAG: FormatAdapter = {
   reads: [{ name: 'read', kind: 'raising', exported: 'parseFlag' }],
   writes: [
     {
-      name: 'write',
+      name: 'writeFlag',
       check: 'isWritable',
       args: (_fields, held) => [held],
       exported: 'writeFlag',
@@ -1119,7 +1129,7 @@ const ASKED: Readonly<Record<string, number>> = {
   'why(a view of octets)': 6,
   'why(octets)': 6,
   'why(string)': 56,
-  write: 76,
+  write: 74,
   'write again': 17,
   writeParts: 44,
   'writeParts again': 13,
@@ -3837,6 +3847,36 @@ describe("a refusal's field of a record, and of the library's own names", () => 
   });
 });
 
+describe("a refusal's cause of another format", () => {
+  it("is held to the names of every format, and the refusal to its own format's", () => {
+    // wides.8 is refused for DIGIT at the letter, its cause tag's LETTER.
+    const c = byId('wides.8');
+    expect(c.input).toBe('1x');
+    const read = (WIDE.make(undefined, false) as { read: (t: string) => unknown }).read;
+    let thrown: unknown;
+    try {
+      read('1x');
+    } catch (error) {
+      thrown = error;
+    }
+    expect((thrown as Error).cause).toBeInstanceOf(ToyError);
+    expect(judgeCase(HUB, c)).toEqual([]);
+    const reasoned = (name: string) => (e: ToyError) =>
+      Object.assign(e, { cause: new ToyError({ kind: 'syntax', name, index: 0 }) });
+    // A cause of no format's reason.
+    expect(leaking('tenths-reads.14', reasoned('NOPE'))).toContain(
+      "tenthsFormat.read(string)'s cause's refusal holds refused.name, which is no name the README lists",
+    );
+    expect(leaking('tenths-reads.14', reasoned('LETTER'))).toBe('');
+    // The refusal itself, of another format's reason.
+    expect(
+      leaking('tenths-reads.14', (e) => new ToyError({ ...e.refused, name: 'LETTER' })),
+    ).toContain(
+      "tenthsFormat.read(string)'s refusal holds refused.name, which is no name the README lists",
+    );
+  });
+});
+
 describe("a refusal's cause", () => {
   it("is admitted where it is the library's refusal, held as the refusal is, and in turn", () => {
     expect(
@@ -4003,25 +4043,30 @@ describe('an object of the format that writes nothing, in the proofs', () => {
 });
 
 describe('an export of the name of the write that calls it', () => {
-  it('is tallied once', () => {
-    const asked = (fa: FormatAdapter, entry: string) => {
+  it('is tallied once, and is no fault', () => {
+    const judged = (fa: FormatAdapter) => {
       const hub = opened({ ...ADAPTER, formats: { ...ADAPTER.formats, flag: fa } });
       const file = hub.suite.files.find((f) => f.name === 'flags.json');
       if (file === undefined) throw new Error('no file flags.json');
       const run = newRun();
-      judgeFile(hub, file, judgedCases(hub, file, run), run);
-      return run.asked.get(entry) ?? 0;
+      const said = judgeFile(hub, file, judgedCases(hub, file, run), run);
+      return { said, asked: run.asked };
     };
-    const named: FormatAdapter = {
+    // The toy's flag writes by `writeFlag`, its export's own name; this one by `write`.
+    const renamed: FormatAdapter = {
       ...FLAG,
       make: (options, caller) => ({
         ...FLAG.make(options, caller),
-        writeFlag: (held: boolean) => recorded(writeFlag, held),
+        write: (held: boolean) => recorded(writeFlag, held),
       }),
-      writes: (FLAG.writes ?? []).map((entry) => ({ ...entry, name: 'writeFlag' })),
+      writes: (FLAG.writes ?? []).map((entry) => ({ ...entry, name: 'write' })),
     };
-    expect(asked(FLAG, 'write')).toBeGreaterThan(0);
-    expect(asked(named, 'writeFlag')).toBe(asked(FLAG, 'write'));
+    const own = judged(FLAG);
+    const other = judged(renamed);
+    expect([own.said, other.said]).toEqual([[], []]);
+    expect(other.asked.get('write')).toBeGreaterThan(0);
+    expect(own.asked.get('writeFlag')).toBe(other.asked.get('write'));
+    expect(other.asked.get('writeFlag')).toBe(other.asked.get('write'));
   });
 });
 

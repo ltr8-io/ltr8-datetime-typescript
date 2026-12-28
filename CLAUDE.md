@@ -87,7 +87,9 @@ asked or set aside with why, so an export no test holds fails the run. It finds 
 `LTR8_HUB_DATETIME` names a checkout, or in the directory `LTR8_HUBS` names, or in
 `.references/hubs/`, or beside this repository. **A hub that is not found reads green**: its cases
 skip unless `LTR8_REQUIRE_HUB_VECTORS` is set, as CI and the release set it. The commit is pinned
-in `scripts/fetch-references.sh`, and moving it is a change like any other.
+in `scripts/fetch-references.sh`, and moving it is a change like any other. The script writes the
+commit it checked out to `PIN` beside the cases; the adapter states the same commit as `pin`, and
+the reader faults a checkout at another, and one with no `PIN` where the hub is required.
 
 Packing builds first (`prepack`), so an archive made by `npm pack` or any publish holds the source
 at hand, never a `dist/` left from an earlier build.

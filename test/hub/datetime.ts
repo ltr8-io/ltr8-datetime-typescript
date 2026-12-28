@@ -128,6 +128,7 @@ function listing(
     constraints,
     textConstraints: constraints.filter((option) => LENGTHS.includes(option)),
     writes: true,
+    writesValue: true,
   };
 }
 
@@ -142,8 +143,19 @@ export class CallerRefusal extends Error {
   }
 }
 
-function caller(kind: RefusalKind, name: string, more: Partial<PortRefusal> = {}): CallerRefusal {
-  return new CallerRefusal({ kind, name, ...more, caller: true });
+/** A refusal of the reader's caller refusal of a read, holding what the library handed it. */
+function read(
+  handed: { text: unknown; from: number; to: number; format: unknown },
+  kind: RefusalKind,
+  name: string,
+  more: Partial<PortRefusal> = {},
+): CallerRefusal {
+  return new CallerRefusal({ kind, name, ...more, caller: 'read', handed });
+}
+
+/** A refusal of the reader's caller refusal of a write. */
+function write(kind: RefusalKind, name: string, more: Partial<PortRefusal> = {}): CallerRefusal {
+  return new CallerRefusal({ kind, name, ...more, caller: 'write' });
 }
 
 /** The reader's read refusals of each format: each answers what it is handed. */
@@ -156,45 +168,62 @@ const READ: {
   readonly epochSeconds: EpochSecondsReadRefusal;
 } = {
   date: {
-    syntax: (_t, _f, _to, _format, reason, index) => caller('syntax', reason, { index }),
-    bound: (_t, _f, _to, _format, constraint) => caller('constraint', constraint),
+    syntax: (text, from, to, format, reason, index) =>
+      read({ text, from, to, format }, 'syntax', reason, { index }),
+    bound: (text, from, to, format, constraint) =>
+      read({ text, from, to, format }, 'constraint', constraint),
   },
   time: {
-    syntax: (_t, _f, _to, _format, reason, index) => caller('syntax', reason, { index }),
-    bound: (_t, _f, _to, _format, constraint) => caller('constraint', constraint),
-    fractionDigits: (_t, _f, _to, _format, bound) =>
-      caller('constraint', 'FRACTION_DIGITS', { bound }),
-    limit: (_t, _f, _to, _format, limit, bound, index) => caller('limit', limit, { bound, index }),
+    syntax: (text, from, to, format, reason, index) =>
+      read({ text, from, to, format }, 'syntax', reason, { index }),
+    bound: (text, from, to, format, constraint) =>
+      read({ text, from, to, format }, 'constraint', constraint),
+    fractionDigits: (text, from, to, format, bound) =>
+      read({ text, from, to, format }, 'constraint', 'FRACTION_DIGITS', { bound }),
+    limit: (text, from, to, format, limit, bound, index) =>
+      read({ text, from, to, format }, 'limit', limit, { bound, index }),
   },
   dateTime: {
-    syntax: (_t, _f, _to, _format, reason, index) => caller('syntax', reason, { index }),
-    bound: (_t, _f, _to, _format, constraint) => caller('constraint', constraint),
-    fractionDigits: (_t, _f, _to, _format, bound) =>
-      caller('constraint', 'FRACTION_DIGITS', { bound }),
-    limit: (_t, _f, _to, _format, limit, bound, index) => caller('limit', limit, { bound, index }),
+    syntax: (text, from, to, format, reason, index) =>
+      read({ text, from, to, format }, 'syntax', reason, { index }),
+    bound: (text, from, to, format, constraint) =>
+      read({ text, from, to, format }, 'constraint', constraint),
+    fractionDigits: (text, from, to, format, bound) =>
+      read({ text, from, to, format }, 'constraint', 'FRACTION_DIGITS', { bound }),
+    limit: (text, from, to, format, limit, bound, index) =>
+      read({ text, from, to, format }, 'limit', limit, { bound, index }),
   },
   duration: {
-    syntax: (_t, _f, _to, _format, reason, index) => caller('syntax', reason, { index }),
-    length: (_t, _f, _to, _format, constraint, count, bound) =>
-      caller('constraint', constraint, { count, bound }),
-    bound: (_t, _f, _to, _format, constraint) => caller('constraint', constraint),
-    fractionDigits: (_t, _f, _to, _format, bound) =>
-      caller('constraint', 'FRACTION_DIGITS', { bound }),
-    limit: (_t, _f, _to, _format, limit, bound, index) => caller('limit', limit, { bound, index }),
+    syntax: (text, from, to, format, reason, index) =>
+      read({ text, from, to, format }, 'syntax', reason, { index }),
+    length: (text, from, to, format, constraint, count, bound) =>
+      read({ text, from, to, format }, 'constraint', constraint, { count, bound }),
+    bound: (text, from, to, format, constraint) =>
+      read({ text, from, to, format }, 'constraint', constraint),
+    fractionDigits: (text, from, to, format, bound) =>
+      read({ text, from, to, format }, 'constraint', 'FRACTION_DIGITS', { bound }),
+    limit: (text, from, to, format, limit, bound, index) =>
+      read({ text, from, to, format }, 'limit', limit, { bound, index }),
   },
   period: {
-    syntax: (_t, _f, _to, _format, reason, index) => caller('syntax', reason, { index }),
-    length: (_t, _f, _to, _format, constraint, count, bound) =>
-      caller('constraint', constraint, { count, bound }),
-    bound: (_t, _f, _to, _format, constraint) => caller('constraint', constraint),
-    limit: (_t, _f, _to, _format, limit, bound, index) => caller('limit', limit, { bound, index }),
+    syntax: (text, from, to, format, reason, index) =>
+      read({ text, from, to, format }, 'syntax', reason, { index }),
+    length: (text, from, to, format, constraint, count, bound) =>
+      read({ text, from, to, format }, 'constraint', constraint, { count, bound }),
+    bound: (text, from, to, format, constraint) =>
+      read({ text, from, to, format }, 'constraint', constraint),
+    limit: (text, from, to, format, limit, bound, index) =>
+      read({ text, from, to, format }, 'limit', limit, { bound, index }),
   },
   epochSeconds: {
-    syntax: (_t, _f, _to, _format, reason, index) => caller('syntax', reason, { index }),
-    maxDigits: (_t, _f, _to, _format, _bound, index) => caller('syntax', 'DIGIT', { index }),
-    length: (_t, _f, _to, _format, constraint, count, bound) =>
-      caller('constraint', constraint, { count, bound }),
-    bound: (_t, _f, _to, _format, constraint, bound) => caller('constraint', constraint, { bound }),
+    syntax: (text, from, to, format, reason, index) =>
+      read({ text, from, to, format }, 'syntax', reason, { index }),
+    maxDigits: (text, from, to, format, _bound, index) =>
+      read({ text, from, to, format }, 'syntax', 'DIGIT', { index }),
+    length: (text, from, to, format, constraint, count, bound) =>
+      read({ text, from, to, format }, 'constraint', constraint, { count, bound }),
+    bound: (text, from, to, format, constraint, bound) =>
+      read({ text, from, to, format }, 'constraint', constraint, { bound }),
   },
 };
 
@@ -208,47 +237,47 @@ const WRITE: {
   readonly epochSeconds: EpochSecondsWriteRefusal;
 } = {
   date: {
-    syntax: (_text, _format, reason, index) => caller('syntax', reason, { index }),
-    bound: (_text, _format, constraint) => caller('constraint', constraint),
-    unwritable: (_format, reason) => caller('unwritable', reason),
+    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
+    bound: (_text, _format, constraint) => write('constraint', constraint),
+    unwritable: (_format, reason) => write('unwritable', reason),
   },
   time: {
-    syntax: (_text, _format, reason, index) => caller('syntax', reason, { index }),
-    bound: (_text, _format, constraint) => caller('constraint', constraint),
-    fractionDigits: (_text, _format, bound) => caller('constraint', 'FRACTION_DIGITS', { bound }),
-    limit: (_text, _format, limit, bound, index) => caller('limit', limit, { bound, index }),
+    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
+    bound: (_text, _format, constraint) => write('constraint', constraint),
+    fractionDigits: (_text, _format, bound) => write('constraint', 'FRACTION_DIGITS', { bound }),
+    limit: (_text, _format, limit, bound, index) => write('limit', limit, { bound, index }),
   },
   dateTime: {
-    syntax: (_text, _format, reason, index) => caller('syntax', reason, { index }),
-    bound: (_text, _format, constraint) => caller('constraint', constraint),
-    fractionDigits: (_text, _format, bound) => caller('constraint', 'FRACTION_DIGITS', { bound }),
-    limit: (_text, _format, limit, bound, index) => caller('limit', limit, { bound, index }),
-    unwritable: (_format, reason) => caller('unwritable', reason),
+    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
+    bound: (_text, _format, constraint) => write('constraint', constraint),
+    fractionDigits: (_text, _format, bound) => write('constraint', 'FRACTION_DIGITS', { bound }),
+    limit: (_text, _format, limit, bound, index) => write('limit', limit, { bound, index }),
+    unwritable: (_format, reason) => write('unwritable', reason),
   },
   duration: {
-    syntax: (_text, _format, reason, index) => caller('syntax', reason, { index }),
+    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
     length: (_format, constraint, count, bound) =>
-      caller('constraint', constraint, { count, bound }),
-    bound: (_text, _format, constraint) => caller('constraint', constraint),
-    fractionDigits: (_text, _format, bound) => caller('constraint', 'FRACTION_DIGITS', { bound }),
-    limit: (_text, _format, limit, bound, index) => caller('limit', limit, { bound, index }),
-    unwritable: (_format, reason) => caller('unwritable', reason),
+      write('constraint', constraint, { count, bound }),
+    bound: (_text, _format, constraint) => write('constraint', constraint),
+    fractionDigits: (_text, _format, bound) => write('constraint', 'FRACTION_DIGITS', { bound }),
+    limit: (_text, _format, limit, bound, index) => write('limit', limit, { bound, index }),
+    unwritable: (_format, reason) => write('unwritable', reason),
   },
   period: {
-    syntax: (_text, _format, reason, index) => caller('syntax', reason, { index }),
+    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
     length: (_format, constraint, count, bound) =>
-      caller('constraint', constraint, { count, bound }),
-    bound: (_text, _format, constraint) => caller('constraint', constraint),
-    limit: (_text, _format, limit, bound, index) => caller('limit', limit, { bound, index }),
-    unwritable: (_format, reason) => caller('unwritable', reason),
+      write('constraint', constraint, { count, bound }),
+    bound: (_text, _format, constraint) => write('constraint', constraint),
+    limit: (_text, _format, limit, bound, index) => write('limit', limit, { bound, index }),
+    unwritable: (_format, reason) => write('unwritable', reason),
   },
   epochSeconds: {
-    syntax: (_text, _format, reason, index) => caller('syntax', reason, { index }),
-    maxDigits: (_text, _format, _bound, index) => caller('syntax', 'DIGIT', { index }),
+    syntax: (_text, _format, reason, index) => write('syntax', reason, { index }),
+    maxDigits: (_text, _format, _bound, index) => write('syntax', 'DIGIT', { index }),
     length: (_format, constraint, count, bound) =>
-      caller('constraint', constraint, { count, bound }),
-    bound: (_text, _format, constraint, bound) => caller('constraint', constraint, { bound }),
-    unwritable: (_format, reason) => caller('unwritable', reason),
+      write('constraint', constraint, { count, bound }),
+    bound: (_text, _format, constraint, bound) => write('constraint', constraint, { bound }),
+    unwritable: (_format, reason) => write('unwritable', reason),
   },
 };
 
@@ -274,16 +303,16 @@ function refusalOf(classes: {
     // Each field the error holds is passed on, whatever its kind (refusalFigures).
     const figures = refusalFigures(thrown);
     if (thrown instanceof classes.syntax) {
-      return { kind: 'syntax', name: thrown.reason, ...figures, caller: false };
+      return { kind: 'syntax', name: thrown.reason, ...figures };
     }
     if (classes.limit !== undefined && thrown instanceof classes.limit) {
-      return { kind: 'limit', name: thrown.limit, ...figures, caller: false };
+      return { kind: 'limit', name: thrown.limit, ...figures };
     }
     if (thrown instanceof classes.constraint) {
-      return { kind: 'constraint', name: thrown.constraint, ...figures, caller: false };
+      return { kind: 'constraint', name: thrown.constraint, ...figures };
     }
     if (classes.text !== undefined && thrown instanceof classes.text) {
-      return { kind: 'unwritable', name: thrown.reason, ...figures, caller: false };
+      return { kind: 'unwritable', name: thrown.reason, ...figures };
     }
     return undefined;
   };
@@ -508,7 +537,18 @@ function writes(parts: (fields: Fields) => readonly unknown[]): readonly WriteEn
 const WRITE_TEXT = { name: 'writeString', check: 'isWritableString' } as const;
 
 /** Characters about a text such as would continue a form: a range is read from among them. */
-const AROUND = { before: '1', after: '0' } as const;
+const AROUND = { before: '\u{1F600}1', after: '0' } as const;
+
+/** A format's `max_length`, which it holds in its `options` as `maxLength`. */
+const HELD_LENGTH = (format: object): number | undefined => {
+  const options: unknown = Reflect.get(format, 'options');
+  const held: unknown =
+    typeof options === 'object' && options !== null ? Reflect.get(options, 'maxLength') : undefined;
+  return typeof held === 'number' ? held : undefined;
+};
+
+/** Why a format of no length leaves its `options` unasked. */
+const OPTIONS_HELD = 'the options the format was made with, which every read is held to';
 
 /** Of the five formats of a text, what a refusal is read with. */
 const DATE_TIME_ERRORS = { syntax: DateTimeSyntaxError, limit: DateTimeLimitError } as const;
@@ -518,24 +558,20 @@ const SPAN_ERRORS = {
   text: SpanTextError,
 } as const;
 
-function refusesOptions(thrown: unknown): boolean {
-  return thrown instanceof RangeError;
-}
-
 const DATE: FormatAdapter = {
   listing: listing(BOUNDS, DATE_TIME_REASONS),
   factory: dateFormat.name,
   make: (options = {}, asCaller) =>
-    dateFormat({
+    recorded(dateFormat, {
       ...bounds(options, STANDARD_DATE_FORMAT.read),
       ...(asCaller ? { readRefusal: READ.date, writeRefusal: WRITE.date } : {}),
     }),
   standard: { name: 'STANDARD_DATE_FORMAT', format: STANDARD_DATE_FORMAT },
-  refusesOptions,
+  optionsRefusal: RangeError,
   violations: {
     name: dateOptionViolations.name,
     refuses: (options = {}) =>
-      dateOptionViolations(bounds(options, STANDARD_DATE_FORMAT.read)).length > 0,
+      recorded(dateOptionViolations, bounds(options, STANDARD_DATE_FORMAT.read)).length > 0,
   },
   reads: reads((year: number, month: number, day: number) => ({ year, month, day })),
   writes: writes((fields) => [
@@ -552,6 +588,7 @@ const DATE: FormatAdapter = {
   value: (fields) => dateOf(fieldsOf(fields)),
   valueFields: (held) => dateFields(held as PlainDate),
   around: AROUND,
+  unasked: { options: OPTIONS_HELD },
 };
 
 function timeOptions(options: Options) {
@@ -566,15 +603,15 @@ const TIME: FormatAdapter = {
   listing: listing([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, ['z_reading']),
   factory: timeFormat.name,
   make: (options = {}, asCaller) =>
-    timeFormat({
+    recorded(timeFormat, {
       ...timeOptions(options),
       ...(asCaller ? { readRefusal: READ.time, writeRefusal: WRITE.time } : {}),
     }),
   standard: { name: 'STANDARD_TIME_FORMAT', format: STANDARD_TIME_FORMAT },
-  refusesOptions,
+  optionsRefusal: RangeError,
   violations: {
     name: timeOptionViolations.name,
-    refuses: (options = {}) => timeOptionViolations(timeOptions(options)).length > 0,
+    refuses: (options = {}) => recorded(timeOptionViolations, timeOptions(options)).length > 0,
   },
   reads: reads(timeOfParts),
   writes: writes(timeParts),
@@ -583,6 +620,7 @@ const TIME: FormatAdapter = {
   value: (fields) => timeOf(fieldsOf(fields)),
   valueFields: (held) => timeFields(held as OffsetTime),
   around: AROUND,
+  unasked: { options: OPTIONS_HELD },
 };
 
 function dateTimeOptions(options: Options) {
@@ -597,15 +635,16 @@ const DATE_TIME: FormatAdapter = {
   listing: listing([...BOUNDS, 'fraction_digits'], DATE_TIME_REASONS, ['z_reading']),
   factory: dateTimeFormat.name,
   make: (options = {}, asCaller) =>
-    dateTimeFormat({
+    recorded(dateTimeFormat, {
       ...dateTimeOptions(options),
       ...(asCaller ? { readRefusal: READ.dateTime, writeRefusal: WRITE.dateTime } : {}),
     }),
   standard: { name: 'STANDARD_DATE_TIME_FORMAT', format: STANDARD_DATE_TIME_FORMAT },
-  refusesOptions,
+  optionsRefusal: RangeError,
   violations: {
     name: dateTimeOptionViolations.name,
-    refuses: (options = {}) => dateTimeOptionViolations(dateTimeOptions(options)).length > 0,
+    refuses: (options = {}) =>
+      recorded(dateTimeOptionViolations, dateTimeOptions(options)).length > 0,
   },
   reads: reads(
     (
@@ -651,6 +690,7 @@ const DATE_TIME: FormatAdapter = {
     ...timeFields(held as OffsetDateTime),
   }),
   around: AROUND,
+  unasked: { options: OPTIONS_HELD },
 };
 
 function durationOptions(options: Options) {
@@ -666,15 +706,16 @@ const DURATION: FormatAdapter = {
   listing: listing([...LENGTHS, ...BOUNDS, 'fraction_digits', 'multiple_of'], SPAN_REASONS),
   factory: durationFormat.name,
   make: (options = {}, asCaller) =>
-    durationFormat({
+    recorded(durationFormat, {
       ...durationOptions(options),
       ...(asCaller ? { readRefusal: READ.duration, writeRefusal: WRITE.duration } : {}),
     }),
   standard: { name: 'STANDARD_DURATION_FORMAT', format: STANDARD_DURATION_FORMAT },
-  refusesOptions,
+  optionsRefusal: RangeError,
   violations: {
     name: durationOptionViolations.name,
-    refuses: (options = {}) => durationOptionViolations(durationOptions(options)).length > 0,
+    refuses: (options = {}) =>
+      recorded(durationOptionViolations, durationOptions(options)).length > 0,
   },
   reads: reads(
     (nanoseconds: bigint) => ({ nanoseconds: String(nanoseconds) }),
@@ -691,6 +732,7 @@ const DURATION: FormatAdapter = {
   // One signed count of nanoseconds, a string in a case since it may pass 2^53 - 1.
   valueFields: (held) => ({ nanoseconds: (held as Duration).nanoseconds.toString() }),
   around: AROUND,
+  heldLength: HELD_LENGTH,
 };
 
 function periodOptions(options: Options) {
@@ -705,15 +747,15 @@ const PERIOD: FormatAdapter = {
   listing: listing([...LENGTHS, ...BOUNDS, 'multiple_of'], SPAN_REASONS),
   factory: periodFormat.name,
   make: (options = {}, asCaller) =>
-    periodFormat({
+    recorded(periodFormat, {
       ...periodOptions(options),
       ...(asCaller ? { readRefusal: READ.period, writeRefusal: WRITE.period } : {}),
     }),
   standard: { name: 'STANDARD_PERIOD_FORMAT', format: STANDARD_PERIOD_FORMAT },
-  refusesOptions,
+  optionsRefusal: RangeError,
   violations: {
     name: periodOptionViolations.name,
-    refuses: (options = {}) => periodOptionViolations(periodOptions(options)).length > 0,
+    refuses: (options = {}) => recorded(periodOptionViolations, periodOptions(options)).length > 0,
   },
   reads: reads(
     (months: number) => ({ months }),
@@ -729,6 +771,7 @@ const PERIOD: FormatAdapter = {
   value: (fields) => ({ months: Number(big(fieldsOf(fields), 'months')) }),
   valueFields: (held) => ({ months: (held as Period).months }),
   around: AROUND,
+  heldLength: HELD_LENGTH,
 };
 
 /** The library's options of a count of a case's options. */
@@ -748,7 +791,7 @@ function epochOptions(options: Options = {}): EpochSecondsFormatOptions {
 }
 
 /** The format that writes every count a bound may be: its text is the one a case's `text` holds. */
-const WRITER = epochSecondsFormat({ min: -WIDEST, max: WIDEST });
+const WRITER = recorded(epochSecondsFormat, { min: -WIDEST, max: WIDEST });
 
 /** A count read, as a case's `accepted` states it: the count and its canonical text. */
 function countRead(read: unknown): Json {
@@ -786,15 +829,16 @@ function epochSeconds(convert: (seconds: number) => OffsetDateTime): FormatAdapt
     ]),
     factory: epochSecondsFormat.name,
     make: (options, asCaller) =>
-      epochSecondsFormat({
+      recorded(epochSecondsFormat, {
         ...epochOptions(options),
         ...(asCaller ? { readRefusal: READ.epochSeconds, writeRefusal: WRITE.epochSeconds } : {}),
       }),
     standard: { name: 'STANDARD_EPOCH_SECONDS_FORMAT', format: STANDARD_EPOCH_SECONDS_FORMAT },
-    refusesOptions,
+    optionsRefusal: RangeError,
     violations: {
       name: epochSecondsOptionViolations.name,
-      refuses: (options) => epochSecondsOptionViolations(epochOptions(options)).length > 0,
+      refuses: (options) =>
+        recorded(epochSecondsOptionViolations, epochOptions(options)).length > 0,
     },
     reads: [
       count,
@@ -840,6 +884,7 @@ function epochSeconds(convert: (seconds: number) => OffsetDateTime): FormatAdapt
     readAgain: (options) => ({ ...options, min: -WIDEST, max: WIDEST }),
     // Before a range a digit and a character beyond U+FFFF, and after it digits.
     around: { before: '5\u{1F600}', after: '00' },
+    heldLength: HELD_LENGTH,
     digitRun: (option, written) =>
       option === 'max_digits' ? written.replace(/^-/u, '').length : undefined,
     optionDefault: (option) => EPOCH_DEFAULTS[option],
@@ -1082,6 +1127,20 @@ export function datetimeAdapter(
         c.format === 'epoch-seconds' && c.options?.max_digits !== undefined,
     },
     counts: COUNTS,
+    // The commit of the hub these figures are of, which scripts/fetch-references.sh fetches.
+    pin: 'fc8006c2316138d69ba79ed7bacd0590a1fdce9e',
+    // A refusal's class name and the name of its reason, constraint or limit; its figures; and
+    // its detail, in fixed words.
+    refusalFields: {
+      name: 'name',
+      reason: 'name',
+      constraint: 'name',
+      limit: 'name',
+      index: 'figure',
+      count: 'figure',
+      bound: 'bound',
+      detail: 'words',
+    },
     limitBounds: (_format, limit, negative) =>
       (negative ? NEGATIVE_LIMIT_BOUNDS[limit] : undefined) ?? LIMIT_BOUNDS[limit] ?? [],
   };

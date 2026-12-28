@@ -63,9 +63,9 @@ export type EpochSecondsBoundConstraint = Exclude<EpochSecondsConstraint, Length
  *   at index 15 and `-1000000000000000` at 16. A figure above `maxLength` is one no text
  *   reaches. Absent, no bound but the length's.
  * - `min`, `exclusiveMin`, `max`, `exclusiveMax`: the counts admitted, each an integer within
- *   ±999,999,999,999,999, RFC 9651's range of an Integer. Where neither `min` nor `exclusiveMin` is
- *   given the lower bound is `min` -62,167,219,200, 0000-01-01T00:00:00Z; where neither `max` nor
- *   `exclusiveMax` is, the upper is `max` 253,402,300,799, 9999-12-31T23:59:59Z. A bound given
+ *   ±999,999,999,999,999, RFC 9651's range of an Integer. Where neither `min` nor `exclusiveMin`
+ *   is given the lower bound is `min` -62,167,219,200, 0000-01-01T00:00:00Z; where neither `max`
+ *   nor `exclusiveMax` is, the upper is `max` 253,402,300,799, 9999-12-31T23:59:59Z. A bound given
  *   replaces the default of its side.
  * - `readRefusal`, `writeRefusal`: what a refused read and a refused write throw, the library's
  *   own errors, {@link EPOCH_SECONDS_READ_REFUSAL} and {@link EPOCH_SECONDS_WRITE_REFUSAL}, where
@@ -250,8 +250,8 @@ export interface EpochSecondsFormat {
 
   /**
    * The instant of the count `from` to `to` of `text`, frozen. Its `epochNanoseconds` is exact for
-   * every count; its `epochMilliseconds`, a `number`, is exact within ±2^53 - 1 milliseconds, about
-   * 285,000 years either side of 1970, and the nearest `number` past them.
+   * every count; its `epochMilliseconds`, a `number`, is exact within ±2^53 - 1 milliseconds,
+   * about 285,000 years either side of 1970, and the nearest `number` past them.
    */
   readonly readInstant: (text: string | Uint8Array, from?: number, to?: number) => EpochInstant;
 

@@ -281,8 +281,8 @@ sfDate.read('1000000000000000'); // throws DateTimeSyntaxError: reason 'DIGIT', 
 
 Where no bound of a side is set, the bound of that side is the years 0000 to 9999 of the other
 formats: `min` -62167219200 and `max` 253402300799, which `format.options` holds. A bound given
-replaces its side's default, and may reach ±999,999,999,999,999, RFC 9651's widest Integer; one past
-that makes no format, nor does one the other side's bound, set or by default, leaves no count
+replaces its side's default, and may reach ±999,999,999,999,999, RFC 9651's widest Integer; one
+past that makes no format, nor does one the other side's bound, set or by default, leaves no count
 beside. The count is a `number`, which holds every count a format admits exactly.
 
 `maxDigits` counts every digit as written, leading zeros among them, and not the sign, as RFC 9651

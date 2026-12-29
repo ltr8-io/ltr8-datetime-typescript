@@ -15,7 +15,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REF_DIR="$REPO_ROOT/.references"
 
 HUB_REPO="https://github.com/ltr8-io/ltr8-datetime"
-HUB_PIN="fc8006c2316138d69ba79ed7bacd0590a1fdce9e"
+HUB_PIN="0f21483cdab1b4b8ec4ce4b2259fd11254526e36"
 
 if [ "${1:-}" = "--force" ]; then
   echo "==> --force: removing $REF_DIR"

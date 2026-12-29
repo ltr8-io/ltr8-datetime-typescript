@@ -1160,7 +1160,7 @@ export function datetimeAdapter(
     },
     counts: COUNTS,
     // The commit of the hub these figures are of, which scripts/fetch-references.sh fetches.
-    pin: 'fc8006c2316138d69ba79ed7bacd0590a1fdce9e',
+    pin: '0f21483cdab1b4b8ec4ce4b2259fd11254526e36',
     // The reasons the hub's listing gives every format of a family, as the library's types
     // share them, which no case of the format states.
     uncased: {

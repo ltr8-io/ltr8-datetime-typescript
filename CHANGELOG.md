@@ -102,8 +102,10 @@ What changed:
   number, as the caller's refusal of the same constraint is handed it
   (ltr8-io/ltr8-io-standards#118):
   - `TimeConstraintError` and `DateTimeConstraintError` gain `bound?: number`, and
-    `DateConstraintError` gains it too, absent for each of its constraints. A caller's type changes
-    at compile time: each constructor takes `bound` third, and the field is declared.
+    `DateConstraintError` gains it too, absent for each of its constraints. Each constructor takes
+    an optional `bound` third, so a caller's `new TimeConstraintError(constraint, message)` still
+    compiles. What breaks at compile time is narrow: a subclass that declares a `bound` of a type
+    other than `number`, and a type that lists every key of the error.
   - `TimeConstraintError`, `DateTimeConstraintError` and `DurationConstraintError` of
     `FRACTION_DIGITS` carry `bound`, the `fractionDigits` in force, where they carried none: never
     the count of digits the text has.

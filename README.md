@@ -248,9 +248,9 @@ for the constraint `MAX_LENGTH`: a `DurationConstraintError`, a `PeriodConstrain
 `bound` is the `maxLength` it was held to, whose `count` is the text's length in code points, and
 whose message says `the text is longer than maxLength, 64 code points`. `minLength`, 0 where unset,
 refuses a shorter text as `MIN_LENGTH`, its `bound` the `minLength`. No other constraint error has a
-`count`, and The figures says what its `bound` is. A text written is held to the same bounds, and a
-value whose text is past them is refused to write, its `count` the length of the text the write
-would have answered. The `count` is the figure a caller's `length` refusal is handed.
+`count`, and What it refuses says what its `bound` is. A text written is held to the same bounds,
+and a value whose text is past them is refused to write, its `count` the length of the text the
+write would have answered. The `count` is the figure a caller's `length` refusal is handed.
 
 ### A count of seconds
 

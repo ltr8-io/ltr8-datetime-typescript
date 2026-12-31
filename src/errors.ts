@@ -458,9 +458,18 @@ export class DateConstraintError extends RangeError {
   /** The option that refused the date. */
   readonly constraint: DateConstraint;
 
-  constructor(constraint: DateConstraint, message: string) {
+  /**
+   * The figure of the option broken, where it is a whole number. Absent for every constraint of a
+   * date: each is a bound held in the value's own type, a date, which the format's options state.
+   */
+  declare readonly bound?: number;
+
+  constructor(constraint: DateConstraint, message: string, bound?: number) {
     super(message);
     this.constraint = constraint;
+    if (bound !== undefined) {
+      this.bound = bound;
+    }
   }
 }
 
@@ -475,9 +484,19 @@ export class TimeConstraintError extends RangeError {
   /** The option that refused the time. */
   readonly constraint: TimeConstraint;
 
-  constructor(constraint: TimeConstraint, message: string) {
+  /**
+   * The figure of the option broken, where it is a whole number: the `fractionDigits` of
+   * `FRACTION_DIGITS`, the count of fraction digits the option admits and never the count the text
+   * has. Absent for the four bounds, each a time, which the format's options state.
+   */
+  declare readonly bound?: number;
+
+  constructor(constraint: TimeConstraint, message: string, bound?: number) {
     super(message);
     this.constraint = constraint;
+    if (bound !== undefined) {
+      this.bound = bound;
+    }
   }
 }
 
@@ -492,9 +511,19 @@ export class DateTimeConstraintError extends RangeError {
   /** The option that refused the date-time. */
   readonly constraint: DateTimeConstraint;
 
-  constructor(constraint: DateTimeConstraint, message: string) {
+  /**
+   * The figure of the option broken, where it is a whole number: the `fractionDigits` of
+   * `FRACTION_DIGITS`, the count of fraction digits the option admits and never the count the text
+   * has. Absent for the four bounds, each a date-time, which the format's options state.
+   */
+  declare readonly bound?: number;
+
+  constructor(constraint: DateTimeConstraint, message: string, bound?: number) {
     super(message);
     this.constraint = constraint;
+    if (bound !== undefined) {
+      this.bound = bound;
+    }
   }
 }
 
@@ -512,8 +541,11 @@ export class DurationConstraintError extends RangeError {
   readonly constraint: DurationConstraint;
 
   /**
-   * The length the text was held to, in code points: the `minLength` of `MIN_LENGTH` or the
-   * `maxLength` of `MAX_LENGTH`. Absent for every other constraint.
+   * The figure of the option broken, where it is a whole number: the length the text was held to,
+   * in code points, the `minLength` of `MIN_LENGTH` or the `maxLength` of `MAX_LENGTH`; and the
+   * `fractionDigits` of `FRACTION_DIGITS`, the count of fraction digits the option admits and
+   * never the count the text has. Absent for the four bounds and `MULTIPLE_OF`, each a duration,
+   * which the format's options state.
    */
   declare readonly bound?: number;
 
@@ -549,8 +581,9 @@ export class PeriodConstraintError extends RangeError {
   readonly constraint: PeriodConstraint;
 
   /**
-   * The length the text was held to, in code points: the `minLength` of `MIN_LENGTH` or the
-   * `maxLength` of `MAX_LENGTH`. Absent for every other constraint.
+   * The figure of the option broken, where it is a whole number: the length the text was held to,
+   * in code points, the `minLength` of `MIN_LENGTH` or the `maxLength` of `MAX_LENGTH`. Absent for
+   * the four bounds and `MULTIPLE_OF`, each a period, which the format's options state.
    */
   declare readonly bound?: number;
 
@@ -588,8 +621,11 @@ export class EpochSecondsConstraintError extends RangeError {
   readonly constraint: EpochSecondsConstraint;
 
   /**
-   * The length the text was held to, in code points: the `minLength` of `MIN_LENGTH` or the
-   * `maxLength` of `MAX_LENGTH`. Absent for every other constraint.
+   * The figure of the option broken: the length the text was held to, in code points, the
+   * `minLength` of `MIN_LENGTH` or the `maxLength` of `MAX_LENGTH`; and the count of seconds of the
+   * bound that refused the count, `MIN`, `EXCLUSIVE_MIN`, `MAX` or `EXCLUSIVE_MAX`: the option's
+   * own figure, at an exclusive bound too, and where no bound of the side is set the default's,
+   * -62167219200 or 253402300799. A `number`, which holds every bound a format admits exactly.
    */
   declare readonly bound?: number;
 

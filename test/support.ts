@@ -70,7 +70,10 @@ export function refusalIn(thrown: unknown): Refused {
     thrown instanceof TimeConstraintError ||
     thrown instanceof DateTimeConstraintError
   ) {
-    return Object.freeze({ constraint: thrown.constraint });
+    return Object.freeze({
+      constraint: thrown.constraint,
+      ...(thrown.bound === undefined ? {} : { bound: thrown.bound }),
+    });
   }
   if (
     thrown instanceof DateTimeTextError ||

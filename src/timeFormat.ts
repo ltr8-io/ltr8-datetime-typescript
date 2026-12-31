@@ -431,6 +431,7 @@ function digitsError(bound: number): TimeConstraintError {
   return new TimeConstraintError(
     'FRACTION_DIGITS',
     refusal('time', 'FRACTION_DIGITS', String(bound)),
+    bound,
   );
 }
 

@@ -501,6 +501,7 @@ function boundError(
   return new EpochSecondsConstraintError(
     constraint,
     refusal('count of seconds', constraint, String(bound)),
+    bound,
   );
 }
 

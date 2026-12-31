@@ -248,9 +248,9 @@ for the constraint `MAX_LENGTH`: a `DurationConstraintError`, a `PeriodConstrain
 `bound` is the `maxLength` it was held to, whose `count` is the text's length in code points, and
 whose message says `the text is longer than maxLength, 64 code points`. `minLength`, 0 where unset,
 refuses a shorter text as `MIN_LENGTH`, its `bound` the `minLength`. No other constraint error has a
-`bound` or a `count`. A text written is held to the same bounds, and a value whose text is past them
-is refused to write, its `count` the length of the text the write would have answered. The `count`
-is the figure a caller's `length` refusal is handed.
+`count`, and The figures says what its `bound` is. A text written is held to the same bounds, and a
+value whose text is past them is refused to write, its `count` the length of the text the write
+would have answered. The `count` is the figure a caller's `length` refusal is handed.
 
 ### A count of seconds
 
@@ -362,6 +362,18 @@ value here holds, is refused as syntax.
 | `DateConstraintError` and one for each other type, a `RangeError`                  | an option refuses the value, or the length of a text     | `constraint`, `bound?`, `count?` |
 | `DateTimeLimitError`, `SpanLimitError`, each a `RangeError`                        | the text is of the form and past a limit no option moves | `limit`, `bound`, `index?`       |
 | `DateTimeTextError`, `SpanTextError`, `EpochSecondsTextError`, each a `RangeError` | a value or its parts have no text, as year 10000         | `reason`                         |
+
+A constraint error's `bound` is the figure of the option broken wherever that figure is a whole
+number, and the caller's refusal of the same constraint is handed the same figure:
+
+| Constraint                                                    | Of                                                | `bound`                                                                                                                                      |
+| ------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MIN_LENGTH`, `MAX_LENGTH`                                    | a duration, a period, a count                     | the `minLength` or `maxLength` the text was held to, beside its `count`                                                                      |
+| `FRACTION_DIGITS`                                             | a time, a date-time, a duration                   | the `fractionDigits` in force, never the count of digits the text has                                                                        |
+| `MIN`, `EXCLUSIVE_MIN`, `MAX`, `EXCLUSIVE_MAX`                | a count                                           | the option's count of seconds, at an exclusive bound too; where no bound of its side is set, the default's, `-62167219200` or `253402300799` |
+| `MIN`, `EXCLUSIVE_MIN`, `MAX`, `EXCLUSIVE_MAX`, `MULTIPLE_OF` | a date, a time, a date-time, a duration, a period | absent: the bound is a value of the type, which `format.options` holds                                                                       |
+
+A `count` is a length's alone.
 
 A limit is the library's own, and the same in every port. Its receiver stores the value another way,
 or reads it with another reader:

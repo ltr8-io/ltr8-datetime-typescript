@@ -20,6 +20,54 @@ What a caller of 1.0.0 loses:
   `PeriodRefusal`, `DateTimeSyntaxRefusal`, `DateTimeLimitRefusal`, `SpanSyntaxRefusal`,
   `SpanLimitRefusal` and each `…ConstraintRefusal`. The errors carry the same.
 
+What changed:
+
+- A constraint error's `bound` is the figure of the option broken wherever that figure is a whole
+  number, as the caller's refusal of the same constraint is handed it
+  (ltr8-io/ltr8-io-standards#118):
+  - `TimeConstraintError` and `DateTimeConstraintError` gain `bound?: number`, and
+    `DateConstraintError` gains it too, absent for each of its constraints. Each constructor takes
+    an optional `bound` third, so a caller's `new TimeConstraintError(constraint, message)` still
+    compiles. What breaks at compile time is narrow: a subclass that declares a `bound` of a type
+    other than `number`, and a type that lists every key of the error.
+  - `TimeConstraintError`, `DateTimeConstraintError` and `DurationConstraintError` of
+    `FRACTION_DIGITS` carry `bound`, the `fractionDigits` in force, where they carried none: never
+    the count of digits the text has.
+  - `EpochSecondsConstraintError` of `MIN`, `EXCLUSIVE_MIN`, `MAX` and `EXCLUSIVE_MAX` carries
+    `bound`, the option's count of seconds, at an exclusive bound the option itself, and where no
+    bound of the side is set the default's, -62167219200 or 253402300799, where it carried none.
+  - A bound held in the value's own type, a date's, a time's, a date-time's, a duration's or a
+    period's `MIN` and its like, and `MULTIPLE_OF`, carries none, as before. A caller who told a
+    length from another constraint by an absent `bound` tells it by `constraint`, or by `count`,
+    which is still a length's alone. No message changes.
+- `DateTimeParserError` and `isDateTimeParserError` take in `EpochSecondsConstraintError`.
+- `dateOptionViolations` and its like take the format's options, `DateFormatOptions` and its like,
+  in place of 1.0.0's `DateOptions` and its like; what they answer of the same options is
+  unchanged.
+- A write is judged by the format's options, as a read is: its bounds, `fractionDigits`,
+  `multipleOf`, and a span's `minLength` and `maxLength`. A duration read as `P1D` under a
+  `maxLength` of 3 is written `PT24H`, and refused for `MAX_LENGTH`: a bound judges a spelling.
+- A write of parts judges them in one order: a part no value has, as month 13 or a day 30 of
+  February, a `RangeError`, or a part of the wrong type, a `TypeError`; then a value the form
+  cannot spell, a `DateTimeTextError` of `YEAR` or a `SpanTextError` of `MAGNITUDE` or
+  `MONTHS_RANGE`; then the options. 1.0.0's `dateText` refused year 10000 before month 13. A
+  non-integer count of months is a `RangeError`, `not an integer`.
+- A duration past 2^63 - 1 nanoseconds or a period past a signed 32-bit count, given to a write,
+  is refused as a `SpanTextError`. 1.0.0's `parser.violation` threw a `RangeError` of it.
+- `DurationConstraintError` and `PeriodConstraintError` of `MIN_LENGTH` and `MAX_LENGTH` carry
+  `count`, the text's length in code points, beside `bound`: of a read, the range read; of a write,
+  the text the write would have answered. `EpochSecondsConstraintError` of the two lengths carries
+  one too. No other constraint error has one.
+- A value function that answers `null` or `undefined` is the caller's fault, a `TypeError`.
+- A range bound of `null` is a `RangeError`, as any bound that is no integer is. 1.0.0 read no
+  range.
+- The hub's suite is read at its commit `0f21483`, at version 3 of the case format, every case of
+  its 6,932: no capability is declared lacking, and no case is listed as a difference. A write is
+  held to the case's whole answer: its text, or the kind of its refusal, its reason or constraint,
+  and a length's count and bound, through the library's refusal and a caller's. Each entry point a
+  case's shape asks is asked of it, every read of every form of its text and every write, and the
+  times each is asked over the suite are held to exact figures.
+
 What it gains:
 
 - `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat` and `PeriodFormat`: each one frozen
@@ -72,56 +120,6 @@ What it gains:
   the date-time of a count, of the unknown offset. An instant's `epochMilliseconds` is exact within
   ±(2^53 - 1) and the nearest `number` past them, which only a count past ±9,007,199,254,740
   seconds reaches; its `epochNanoseconds` is exact.
-
-What changed:
-
-- A write is judged by the format's options, as a read is: its bounds, `fractionDigits`,
-  `multipleOf`, and a span's `minLength` and `maxLength`. A duration read as `P1D` under a
-  `maxLength` of 3 is written `PT24H`, and refused for `MAX_LENGTH`: a bound judges a spelling.
-- A write of parts judges them in one order: a part no value has, as month 13 or a day 30 of
-  February, a `RangeError`, or a part of the wrong type, a `TypeError`; then a value the form
-  cannot spell, a `DateTimeTextError` of `YEAR` or a `SpanTextError` of `MAGNITUDE` or
-  `MONTHS_RANGE`; then the options. 1.0.0's `dateText` refused year 10000 before month 13. A
-  non-integer count of months is a `RangeError`, `not an integer`.
-- A duration past 2^63 - 1 nanoseconds or a period past a signed 32-bit count, given to a write,
-  is refused as a `SpanTextError`. 1.0.0's `parser.violation` threw a `RangeError` of it.
-- A value function that answers `null` or `undefined` is the caller's fault, a `TypeError`.
-- The hub's suite is read at its commit `0f21483`, at version 3 of the case format, every case of
-  its 6,932: no capability is declared lacking, and no case is listed as a difference. A write is
-  held to the case's whole answer: its text, or the kind of its refusal, its reason or constraint,
-  and a length's count and bound, through the library's refusal and a caller's. Each entry point a
-  case's shape asks is asked of it, every read of every form of its text and every write, and the
-  times each is asked over the suite are held to exact figures.
-
-- `DurationConstraintError` and `PeriodConstraintError` of `MIN_LENGTH` and `MAX_LENGTH` carry
-  `count`, the text's length in code points, beside `bound`: of a read, the range read; of a write,
-  the text the write would have answered. `EpochSecondsConstraintError` of the two lengths carries
-  one too. No other constraint error has one.
-- A constraint error's `bound` is the figure of the option broken wherever that figure is a whole
-  number, as the caller's refusal of the same constraint is handed it
-  (ltr8-io/ltr8-io-standards#118):
-  - `TimeConstraintError` and `DateTimeConstraintError` gain `bound?: number`, and
-    `DateConstraintError` gains it too, absent for each of its constraints. Each constructor takes
-    an optional `bound` third, so a caller's `new TimeConstraintError(constraint, message)` still
-    compiles. What breaks at compile time is narrow: a subclass that declares a `bound` of a type
-    other than `number`, and a type that lists every key of the error.
-  - `TimeConstraintError`, `DateTimeConstraintError` and `DurationConstraintError` of
-    `FRACTION_DIGITS` carry `bound`, the `fractionDigits` in force, where they carried none: never
-    the count of digits the text has.
-  - `EpochSecondsConstraintError` of `MIN`, `EXCLUSIVE_MIN`, `MAX` and `EXCLUSIVE_MAX` carries
-    `bound`, the option's count of seconds, at an exclusive bound the option itself, and where no
-    bound of the side is set the default's, -62167219200 or 253402300799, where it carried none.
-  - A bound held in the value's own type, a date's, a time's, a date-time's, a duration's or a
-    period's `MIN` and its like, and `MULTIPLE_OF`, carries none, as before. A caller who told a
-    length from another constraint by an absent `bound` tells it by `constraint`, or by `count`,
-    which is still a length's alone. No message changes.
-- A range bound of `null` is a `RangeError`, as any bound that is no integer is. 1.0.0 read no
-  range.
-- `dateOptionViolations` and its like take the format's options, `DateFormatOptions` and its like,
-  in place of 1.0.0's `DateOptions` and its like; what they answer of the same options is
-  unchanged.
-
-- `DateTimeParserError` and `isDateTimeParserError` take in `EpochSecondsConstraintError`.
 
 The values, their orders, `dateTimeInstant`, the reasons, the constraints, the limits, the errors
 but for the `count` and the `bound` above, and `isSpanParserError` are unchanged.

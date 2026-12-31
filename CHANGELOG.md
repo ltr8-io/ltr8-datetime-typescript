@@ -3,7 +3,7 @@
 What each version of `@ltr8/datetime` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 Formats in place of the parsers, for ltr8-io/ltr8-io-standards#99, as the Java port's are. Against
 1.0.0 it removes released names and changes answers; it is not released, and no version is set for

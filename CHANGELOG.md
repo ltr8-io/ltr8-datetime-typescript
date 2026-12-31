@@ -33,9 +33,6 @@ What changed:
   - `TimeConstraintError`, `DateTimeConstraintError` and `DurationConstraintError` of
     `FRACTION_DIGITS` carry `bound`, the `fractionDigits` in force, where they carried none: never
     the count of digits the text has.
-  - `EpochSecondsConstraintError` of `MIN`, `EXCLUSIVE_MIN`, `MAX` and `EXCLUSIVE_MAX` carries
-    `bound`, the option's count of seconds, at an exclusive bound the option itself, and where no
-    bound of the side is set the default's, -62167219200 or 253402300799, where it carried none.
   - A bound held in the value's own type, a date's, a time's, a date-time's, a duration's or a
     period's `MIN` and its like, and `MULTIPLE_OF`, carries none, as before. A caller who told a
     length from another constraint by an absent `bound` tells it by `constraint`, or by `count`,
@@ -61,12 +58,6 @@ What changed:
 - A value function that answers `null` or `undefined` is the caller's fault, a `TypeError`.
 - A range bound of `null` is a `RangeError`, as any bound that is no integer is. 1.0.0 read no
   range.
-- The hub's suite is read at its commit `0f21483`, at version 3 of the case format, every case of
-  its 6,932: no capability is declared lacking, and no case is listed as a difference. A write is
-  held to the case's whole answer: its text, or the kind of its refusal, its reason or constraint,
-  and a length's count and bound, through the library's refusal and a caller's. Each entry point a
-  case's shape asks is asked of it, every read of every form of its text and every write, and the
-  times each is asked over the suite are held to exact figures.
 
 What it gains:
 
@@ -113,13 +104,15 @@ What it gains:
   the count, its `EpochInstant` and the text as given, and writes a count, an `Instant` and a text.
   It refuses its form for `DIGIT`, a `DateTimeSyntaxError`, a digit past `maxDigits` among it; its
   options with `EpochSecondsConstraintError`, of `EpochSecondsConstraint`, whose bounds alone are
-  `EpochSecondsBoundConstraint`; and an instant with a fraction of a second with
-  `EpochSecondsTextError`, `FRACTION`. Its types are `EpochSecondsFormatOptions`,
-  `ResolvedEpochSecondsFormatOptions`, `EpochSecondsReadRefusal`, `EpochSecondsWriteRefusal` and
-  `EpochSecondsValue`, the function `readValue` hands the count. `epochSecondsDateTime(seconds)` is
-  the date-time of a count, of the unknown offset. An instant's `epochMilliseconds` is exact within
-  ±(2^53 - 1) and the nearest `number` past them, which only a count past ±9,007,199,254,740
-  seconds reaches; its `epochNanoseconds` is exact.
+  `EpochSecondsBoundConstraint`, and of `MIN`, `EXCLUSIVE_MIN`, `MAX` and `EXCLUSIVE_MAX` the error
+  carries `bound`, the option's count of seconds, at an exclusive bound the option itself, and where
+  no bound of the side is set the default's, -62167219200 or 253402300799; and an instant with a
+  fraction of a second with `EpochSecondsTextError`, `FRACTION`. Its types are
+  `EpochSecondsFormatOptions`, `ResolvedEpochSecondsFormatOptions`, `EpochSecondsReadRefusal`,
+  `EpochSecondsWriteRefusal` and `EpochSecondsValue`, the function `readValue` hands the count.
+  `epochSecondsDateTime(seconds)` is the date-time of a count, of the unknown offset. An instant's
+  `epochMilliseconds` is exact within ±(2^53 - 1) and the nearest `number` past them, which only a
+  count past ±9,007,199,254,740 seconds reaches; its `epochNanoseconds` is exact.
 
 The values, their orders, `dateTimeInstant`, the reasons, the constraints, the limits, the errors
 but for the `count` and the `bound` above, and `isSpanParserError` are unchanged.

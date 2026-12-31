@@ -436,6 +436,7 @@ function digitsError(bound: number): DateTimeConstraintError {
   return new DateTimeConstraintError(
     'FRACTION_DIGITS',
     refusal('date-time', 'FRACTION_DIGITS', String(bound)),
+    bound,
   );
 }
 

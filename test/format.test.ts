@@ -466,6 +466,7 @@ describe("the library's refusals", () => {
     expect((time0 as TimeConstraintError).message).toBe(
       'the time is not a whole number of 10^-1 seconds, as fractionDigits 1 requires',
     );
+    expect((time0 as TimeConstraintError).bound).toBe(1);
     const step = caught(() => durationFormat({ multipleOf: duration(3n) }).writeParts(4n));
     expect(step).toBeInstanceOf(DurationConstraintError);
     expect((step as DurationConstraintError).constraint).toBe('MULTIPLE_OF');

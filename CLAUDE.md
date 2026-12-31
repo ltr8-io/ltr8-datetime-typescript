@@ -228,6 +228,12 @@ Each is easy to break silently; the test that holds it is named.
   with the figure as `bound`, and never as syntax. Every refusal of a read is one of
   `DateTimeParserError` or `SpanParserError`, and no refusal of a value the form cannot spell is
   (`limit.test.ts`, `test/hub/datetime.test.ts`, which reads the list from the README).
+- **A constraint error's `bound` is the figure of the option broken wherever it is a whole
+  number**, and the hook of the same constraint is handed the same figure: a length's `minLength`
+  or `maxLength`, the `fractionDigits` of `FRACTION_DIGITS` and never the count of digits the text
+  has, and a count of seconds' bound, the option's figure or, where no bound of its side is set,
+  the default's. It is absent for a bound held in the value's own type, a date, a time, a
+  date-time, a duration or a period, and for `MULTIPLE_OF` (`refusal-figures.test.ts`).
 - **A caller's refusal is handed what the README says and nothing more**: a read's the very text it
   was given, its range, the format and why; a write's the text it would answer and never the value,
   its `length` no text and its `unwritable` the reason alone. What the refusal answers is thrown
@@ -248,7 +254,7 @@ Each is easy to break silently; the test that holds it is named.
   fraction for `FRACTION` before any option (`epoch-seconds.test.ts`).
 - **A span's or a count's text of a length the options refuse is refused before any of it is read**,
   as a constraint whose `bound` is the length it was held to and whose `count` is the text's length
-  in code points, and with no value; no other constraint has a `bound` or a `count`. A length counts
+  in code points, and with no value; no other constraint has a `count`. A length counts
   code points, a lone surrogate and each maximal subpart of octets that is not UTF-8 counting one,
   so that every port refuses the same texts, and by default is at most 64. A write is held to the
   same bounds. A date, a time and a date-time are as long as their form is (`length.test.ts`).

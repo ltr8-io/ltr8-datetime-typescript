@@ -371,9 +371,8 @@ describe('the bound of a constraint', () => {
     });
   });
 
-  it('is absent from every other constraint', () => {
+  it('is absent from a bound held in the value’s own type, and holds no count', () => {
     const others: readonly (readonly [Reads, string])[] = [
-      [durationFormat({ fractionDigits: 0 }), 'PT0.5S'],
       [durationFormat({ min: duration(NANOS_PER_SECOND) }), 'PT0S'],
       [durationFormat({ exclusiveMax: duration(0n) }), 'PT0S'],
       [durationFormat({ multipleOf: duration(NANOS_PER_SECOND) }), 'PT0.5S'],
@@ -381,8 +380,6 @@ describe('the bound of a constraint', () => {
       [periodFormat({ exclusiveMin: period(1) }), 'P1M'],
       [periodFormat({ multipleOf: period(5) }), 'P2M'],
       [dateFormat({ max: date(2000, 1, 1) }), '2026-01-01'],
-      [timeFormat({ fractionDigits: 0 }), '12:00:00.5Z'],
-      [dateTimeFormat({ fractionDigits: 0 }), '2026-01-01T12:00:00.5Z'],
     ];
     for (const [reads, text] of others) {
       const error = thrownBy(() => reads.read(text));

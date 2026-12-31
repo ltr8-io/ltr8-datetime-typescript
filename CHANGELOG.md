@@ -98,6 +98,24 @@ What changed:
   `count`, the text's length in code points, beside `bound`: of a read, the range read; of a write,
   the text the write would have answered. `EpochSecondsConstraintError` of the two lengths carries
   one too. No other constraint error has one.
+- A constraint error's `bound` is the figure of the option broken wherever that figure is a whole
+  number, as the caller's refusal of the same constraint is handed it
+  (ltr8-io/ltr8-io-standards#118):
+  - `TimeConstraintError` and `DateTimeConstraintError` gain `bound?: number`, and
+    `DateConstraintError` gains it too, absent for each of its constraints. Each constructor takes
+    an optional `bound` third, so a caller's `new TimeConstraintError(constraint, message)` still
+    compiles. What breaks at compile time is narrow: a subclass that declares a `bound` of a type
+    other than `number`, and a type that lists every key of the error.
+  - `TimeConstraintError`, `DateTimeConstraintError` and `DurationConstraintError` of
+    `FRACTION_DIGITS` carry `bound`, the `fractionDigits` in force, where they carried none: never
+    the count of digits the text has.
+  - `EpochSecondsConstraintError` of `MIN`, `EXCLUSIVE_MIN`, `MAX` and `EXCLUSIVE_MAX` carries
+    `bound`, the option's count of seconds, at an exclusive bound the option itself, and where no
+    bound of the side is set the default's, -62167219200 or 253402300799, where it carried none.
+  - A bound held in the value's own type, a date's, a time's, a date-time's, a duration's or a
+    period's `MIN` and its like, and `MULTIPLE_OF`, carries none, as before. A caller who told a
+    length from another constraint by an absent `bound` tells it by `constraint`, or by `count`,
+    which is still a length's alone. No message changes.
 - A range bound of `null` is a `RangeError`, as any bound that is no integer is. 1.0.0 read no
   range.
 - `dateOptionViolations` and its like take the format's options, `DateFormatOptions` and its like,
@@ -107,7 +125,7 @@ What changed:
 - `DateTimeParserError` and `isDateTimeParserError` take in `EpochSecondsConstraintError`.
 
 The values, their orders, `dateTimeInstant`, the reasons, the constraints, the limits, the errors
-but for the `count` above, and `isSpanParserError` are unchanged.
+but for the `count` and the `bound` above, and `isSpanParserError` are unchanged.
 
 ## 1.0.0 - 2026-12-17
 

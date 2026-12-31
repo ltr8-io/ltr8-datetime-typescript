@@ -399,6 +399,12 @@ const CONSTRAINT_KEYS = ['constraint', 'name'];
 /** What a refusal for a length holds besides: the length the text was held to. */
 const LENGTHS = ['MIN_LENGTH', 'MAX_LENGTH'];
 
+/** The figures a constraint refusal holds besides: the option's figure, and a length's count. */
+function figuresOf(constraint: string): string[] {
+  if (LENGTHS.includes(constraint)) return ['bound', 'count'];
+  return constraint === 'FRACTION_DIGITS' ? ['bound'] : [];
+}
+
 interface ConstraintCase {
   readonly name: string;
   readonly text: string;
@@ -483,7 +489,7 @@ describe('a value refused by an option', () => {
         const error = thrown(() => read(given));
         expect(error).toBeInstanceOf(type);
         expect((error as DateConstraintError).constraint).toBe(constraint);
-        const bound = LENGTHS.includes(constraint) ? ['bound', 'count'] : [];
+        const bound = figuresOf(constraint);
         expectNothingOf(error, text, [...CONSTRAINT_KEYS, ...bound]);
         expectDataOfNothing(refusalOf({ read }, given), text, ['constraint', ...bound]);
       }

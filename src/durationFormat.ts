@@ -396,6 +396,7 @@ function digitsError(bound: number): DurationConstraintError {
   return new DurationConstraintError(
     'FRACTION_DIGITS',
     refusal('duration', 'FRACTION_DIGITS', String(bound)),
+    bound,
   );
 }
 

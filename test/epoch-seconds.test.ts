@@ -112,14 +112,20 @@ describe('a count of seconds read', () => {
   it('holds the years 0000 to 9999 by default, and a bound set replaces its side', () => {
     expect(STANDARD.read('-62167219200')).toBe(-62_167_219_200);
     expect(STANDARD.read('253402300799')).toBe(253_402_300_799);
-    expect(refusalOf(STANDARD, '-62167219201')).toEqual({ constraint: 'MIN' });
-    expect(refusalOf(STANDARD, '253402300800')).toEqual({ constraint: 'MAX' });
+    expect(refusalOf(STANDARD, '-62167219201')).toEqual({
+      constraint: 'MIN',
+      bound: -62_167_219_200,
+    });
+    expect(refusalOf(STANDARD, '253402300800')).toEqual({
+      constraint: 'MAX',
+      bound: 253_402_300_799,
+    });
     expect(epochSecondsFormat({ exclusiveMax: 300_000_000_000 }).read('253402300800')).toBe(
       253_402_300_800,
     );
-    expect(refusalOf(WIDE, '1000000000000000')).toEqual({ constraint: 'MAX' });
-    expect(refusalOf(WIDE, '9'.repeat(40))).toEqual({ constraint: 'MAX' });
-    expect(refusalOf(WIDE, `-${'9'.repeat(40)}`)).toEqual({ constraint: 'MIN' });
+    expect(refusalOf(WIDE, '1000000000000000')).toEqual({ constraint: 'MAX', bound: WIDEST });
+    expect(refusalOf(WIDE, '9'.repeat(40))).toEqual({ constraint: 'MAX', bound: WIDEST });
+    expect(refusalOf(WIDE, `-${'9'.repeat(40)}`)).toEqual({ constraint: 'MIN', bound: -WIDEST });
   });
 
   it('hands the bound in force to a bound refusal, the default where its side is unset', () => {
@@ -160,6 +166,7 @@ describe('a count of seconds read', () => {
     expect(refusalOf(format, '12x')).toMatchObject({ reason: 'DIGIT', index: 1 });
     expect(refusalOf(epochSecondsFormat({ maxDigits: 13 }), '9999999999999')).toEqual({
       constraint: 'MAX',
+      bound: 253_402_300_799,
     });
     expect(refusalOf(epochSecondsFormat({ maxDigits: 12 }), '9999999999999')).toMatchObject({
       reason: 'DIGIT',
@@ -416,10 +423,14 @@ describe('a length refused', () => {
     });
   });
 
-  it('holds no count and no bound on a constraint that is no length', () => {
-    expect(refusalIn(caught(() => STANDARD.read('253402300800')))).toEqual({ constraint: 'MAX' });
+  it('holds no count on a constraint that is no length, but the bound in force', () => {
+    expect(refusalIn(caught(() => STANDARD.read('253402300800')))).toEqual({
+      constraint: 'MAX',
+      bound: 253_402_300_799,
+    });
     expect(refusalIn(caught(() => STANDARD.write(253_402_300_800)))).toEqual({
       constraint: 'MAX',
+      bound: 253_402_300_799,
     });
   });
 
@@ -539,7 +550,8 @@ describe("a count's refusals", () => {
     expect(isDateTimeParserError(bound)).toBe(true);
     expect(isSpanParserError(bound)).toBe(false);
     expect((bound as Error).message).toBe('the count of seconds is after max 5');
-    expect(Object.keys(bound as object).sort()).toEqual(['constraint', 'name']);
+    expect(Object.keys(bound as object).sort()).toEqual(['bound', 'constraint', 'name']);
+    expect((bound as EpochSecondsConstraintError).bound).toBe(5);
     const text = caught(() => STANDARD.writeInstant({ epochNanoseconds: 48_613n }));
     expect((text as Error).message).not.toContain('48613');
     expect(isDateTimeParserError(text)).toBe(false);
